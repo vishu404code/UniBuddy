@@ -213,3 +213,24 @@ async def test_student_dashboard_counts_only_what_rls_returns():
     assert stats["tickets_by_status"]["resolved"] == 1
     assert stats["tickets_by_status"]["submitted"] == 1
     assert stats["total_questions"] == 2
+
+
+@pytest.mark.asyncio
+async def test_two_faculty_taking_the_same_in_progress_ticket_at_once_only_one_wins():
+    # The status stays the same when an unassigned in-progress ticket is taken, so only the
+    # assignee filter stops the second faculty member from overwriting the first.
+    first, second, student = _user("faculty"), _user("faculty"), _user("student")
+    sb = FakeDataClient(visible=_visible_to_all)
+    sb.tables["tickets"].append(_ticket(student, status="in_progress"))
+    ticket_id = sb.tables["tickets"][0]["id"]
+    real_update = sb.update_service
+
+    async def first_takes_it_in_between(table, filters, updates):
+        # The second request read the ticket while it was still unassigned; the first one lands now.
+        sb.tables["tickets"][0]["assigned_faculty_id"] = str(first.id)
+        return await real_update(table, filters, updates)
+
+    sb.update_service = first_takes_it_in_between
+    with pytest.raises(DocumentConflict, match="changed by someone else"):
+        await _update(sb, second, ticket_id, take_ticket=True)
+    assert sb.tables["tickets"][0]["assigned_faculty_id"] == str(first.id)
