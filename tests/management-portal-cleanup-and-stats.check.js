@@ -148,7 +148,7 @@ console.log('✓ portalHeader test passed for faculty: Bell icon remains intact.
 // Test userAvatar and fallback
 const mgmtSvg = evalInCtx("userAvatar('management', 'sm')");
 assert(mgmtSvg.includes('viewBox="0 0 64 64"'), 'Management avatar should be SVG viewBox 0 0 64 64');
-assert(mgmtSvg.includes('fill="#0f172a"'), 'Management avatar should have executive suit styling');
+assert(mgmtSvg.includes('fill="#234B32"'), 'Management avatar should have executive suit styling (deep forest)');
 assert(!mgmtSvg.includes('M32 9L10 18l22 9 22-9z'), 'Management avatar must NOT contain graduation cap polygon');
 
 const studentSvg = evalInCtx("userAvatar('student', 'sm')");

@@ -10,20 +10,20 @@
 <style>
 @view-transition{navigation:auto}
 :root{
-  color-scheme:dark;
-  --bg:#141413;
-  --bg0:#141413;
-  --bg2:#1e1d1b;
-  --card:#201f1d;
-  --card-hover:#262522;
-  --ink:#faf9f5;
-  --muted:#a6a39b;
-  --line:#34322e;
-  --blue:#4a7cf7;
-  --bink:#739eff;
-  --bsoft:rgba(74,124,247,.12);
-  --ok:#2ea160;
-  --bad:#e5484d;
+  color-scheme:light;
+  --bg:#F7F9F5;
+  --bg0:#F7F9F5;
+  --bg2:#F1F6EF;
+  --card:#FFFFFF;
+  --card-hover:#F1F6EF;
+  --ink:#26352A;
+  --muted:#5F6F62;
+  --line:#DCE5D8;
+  --blue:#4B774F;
+  --bink:#3F6B45;
+  --bsoft:rgba(95,143,98,0.12);
+  --ok:#1F6B40;
+  --bad:#72181B;
   --e:cubic-bezier(.2,.8,.2,1);
 }
 
@@ -43,7 +43,7 @@ body::before{
   position:fixed;
   inset:0;
   z-index:-1;
-  background:radial-gradient(55% 45% at 20% 12%,rgba(74,124,247,.1),transparent 70%),radial-gradient(45% 45% at 85% 88%,rgba(74,124,247,.08),transparent 70%);
+  background:radial-gradient(55% 45% at 20% 12%,rgba(95,143,98,0.1),transparent 70%),radial-gradient(45% 45% at 85% 88%,rgba(95,143,98,0.08),transparent 70%);
 }
 a{color:var(--bink)}
 h1,h2{font-family:"Plus Jakarta Sans","DM Sans",sans-serif;font-weight:700;margin:0;letter-spacing:-.015em;text-wrap:balance}
@@ -65,7 +65,7 @@ main{flex:1;display:grid;place-items:center;padding:12px max(4vw,16px) 40px}
   border:1px solid var(--line);
   border-radius:28px;
   overflow:hidden;
-  box-shadow:0 24px 64px -20px rgba(0,0,0,.6),0 1px 3px rgba(0,0,0,.3);
+  box-shadow:0 24px 64px -20px rgba(31,51,38,0.18),0 1px 3px rgba(31,51,38,0.105);
   animation:in .7s var(--e) both;
   position:relative;
   transform:perspective(1400px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));
@@ -76,8 +76,8 @@ main{flex:1;display:grid;place-items:center;padding:12px max(4vw,16px) 40px}
 
 /* Left Hero Showcase with Animated Logo */
 .login-showcase{
-  background:linear-gradient(160deg,#181716 0%,#201f1d 50%,#242321 100%);
-  color:#faf9f5;
+  background:linear-gradient(160deg,#F7F9F5 0%,#FFFFFF 50%,#FFFFFF 100%);
+  color:#26352A;
   padding:clamp(32px,4vw,48px);
   display:flex;
   flex-direction:column;
@@ -94,7 +94,7 @@ main{flex:1;display:grid;place-items:center;padding:12px max(4vw,16px) 40px}
   top:-120px;
   right:-120px;
   border-radius:50%;
-  background:radial-gradient(circle,rgba(74,124,247,.16),transparent 70%);
+  background:radial-gradient(circle,rgba(95,143,98,0.16),transparent 70%);
   pointer-events:none;
   animation:showcaseOrbFloat 14s ease-in-out infinite alternate;
 }
@@ -106,7 +106,7 @@ main{flex:1;display:grid;place-items:center;padding:12px max(4vw,16px) 40px}
   bottom:-100px;
   left:-80px;
   border-radius:50%;
-  background:radial-gradient(circle,rgba(74,124,247,.14),transparent 70%);
+  background:radial-gradient(circle,rgba(95,143,98,0.14),transparent 70%);
   pointer-events:none;
   animation:showcaseOrbFloat 18s ease-in-out infinite alternate-reverse;
 }
@@ -136,15 +136,15 @@ main{flex:1;display:grid;place-items:center;padding:12px max(4vw,16px) 40px}
   position:absolute;
   inset:-12px;
   border-radius:36px;
-  border:1.5px solid rgba(115,158,255,.3);
-  background:radial-gradient(circle,rgba(74,124,247,.18),transparent 70%);
+  border:1.5px solid rgba(95,143,98,0.3);
+  background:radial-gradient(circle,rgba(95,143,98,0.18),transparent 70%);
   animation:logoPulseRing 3.6s ease-in-out infinite;
   pointer-events:none;
 }
 .logo-halo-ring.outer{
   inset:-24px;
   border-radius:44px;
-  border-color:rgba(115,158,255,.15);
+  border-color:rgba(95,143,98,0.15);
   animation:logoPulseRing 3.6s ease-in-out infinite 1.8s;
 }
 .logo-pod-anchor{
@@ -152,9 +152,9 @@ main{flex:1;display:grid;place-items:center;padding:12px max(4vw,16px) 40px}
   width:108px;
   height:108px;
   border-radius:26px;
-  background:#242321;
+  background:#FFFFFF;
   border:2px solid var(--line);
-  box-shadow:0 16px 36px -10px rgba(0,0,0,.6),0 0 28px rgba(74,124,247,.3);
+  box-shadow:0 16px 36px -10px rgba(31,51,38,0.18),0 0 28px rgba(95,143,98,0.3);
   display:grid;
   place-items:center;
   animation:logoFloatBreathe 5s ease-in-out infinite;
@@ -163,14 +163,14 @@ main{flex:1;display:grid;place-items:center;padding:12px max(4vw,16px) 40px}
 }
 .logo-pod-anchor:hover{
   transform:translateY(-4px) scale(1.04);
-  box-shadow:0 22px 42px -10px rgba(0,0,0,.7),0 0 38px rgba(74,124,247,.5);
+  box-shadow:0 22px 42px -10px rgba(31,51,38,0.18),0 0 38px rgba(95,143,98,0.5);
 }
 .showcase-logo-img{
   width:80px;
   height:80px;
   object-fit:contain;
   display:block;
-  filter:drop-shadow(0 4px 10px rgba(0,0,0,.4));
+  filter:drop-shadow(0 4px 10px rgba(31,51,38,0.14));
   animation:logoGleam 6s ease-in-out infinite;
 }
 
@@ -187,8 +187,8 @@ main{flex:1;display:grid;place-items:center;padding:12px max(4vw,16px) 40px}
   50%{transform:scale(1.06);opacity:.85}
 }
 @keyframes logoGleam{
-  0%,100%{filter:drop-shadow(0 4px 10px rgba(0,0,0,.4))}
-  50%{filter:drop-shadow(0 6px 18px rgba(74,124,247,.65))}
+  0%,100%{filter:drop-shadow(0 4px 10px rgba(31,51,38,0.14))}
+  50%{filter:drop-shadow(0 6px 18px rgba(95,143,98,0.65))}
 }
 
 .showcase-body{
@@ -215,7 +215,7 @@ main{flex:1;display:grid;place-items:center;padding:12px max(4vw,16px) 40px}
   display:flex;
   align-items:center;
   gap:12px;
-  background:rgba(255,255,255,.04);
+  background:rgba(35,75,50,0.04);
   border:1px solid var(--line);
   border-radius:13px;
   padding:10px 14px;
@@ -223,15 +223,15 @@ main{flex:1;display:grid;place-items:center;padding:12px max(4vw,16px) 40px}
   transition:background .25s,border-color .25s,transform .25s;
 }
 .showcase-pill:hover{
-  background:rgba(255,255,255,.07);
-  border-color:rgba(255,255,255,.2);
+  background:rgba(35,75,50,0.07);
+  border-color:rgba(35,75,50,0.1);
   transform:translateX(4px);
 }
 .showcase-pill .pico{
   width:32px;
   height:32px;
   border-radius:9px;
-  background:rgba(74,124,247,.2);
+  background:rgba(95,143,98,0.2);
   color:var(--bink);
   display:grid;
   place-items:center;
@@ -269,14 +269,14 @@ main{flex:1;display:grid;place-items:center;padding:12px max(4vw,16px) 40px}
   min-height:48px;
   border-radius:12px;
   border:1px solid var(--line);
-  background:#242321;
+  background:#FFFFFF;
   color:var(--ink);
   font:600 15px "DM Sans",sans-serif;
   cursor:pointer;
   transition:all .2s;
-  box-shadow:0 1px 2px rgba(0,0,0,.2);
+  box-shadow:0 1px 2px rgba(31,51,38,0.07);
 }
-.gbtn:hover{background:#2e2c29;border-color:var(--blue);transform:translateY(-1px)}
+.gbtn:hover{background:#F1F6EF;border-color:var(--blue);transform:translateY(-1px)}
 .gbtn:active,.sbtn:active{transform:scale(.98)}
 .or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:13px;margin:20px 0}
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
@@ -290,21 +290,21 @@ input[type=email],input[type=password],input[type=text]{
   min-height:48px;
   border:1px solid var(--line);
   border-radius:12px;
-  background:#181716;
+  background:#F7F9F5;
   color:var(--ink);
   font:15px "DM Sans",sans-serif;
   padding:0 44px;
   transition:border-color .25s,box-shadow .25s,background .25s;
 }
 input::placeholder{
-  color:#78756d;
+  color:#5F6F62;
   opacity:1;
 }
 input[type=email]:focus,input[type=password]:focus,input[type=text]:focus{
   outline:0;
   border-color:var(--blue);
-  box-shadow:0 0 0 4px rgba(74,124,247,.22);
-  background:#1e1d1b;
+  box-shadow:0 0 0 4px rgba(95,143,98,0.22);
+  background:#FFFFFF;
 }
 .field.bad input{border-color:var(--bad);animation:shk .45s}
 .field.bad .ico{color:var(--bad)}
@@ -326,7 +326,7 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus{
   border-radius:8px;
   transition:color .2s,background .2s;
 }
-.eye:hover{color:var(--ink);background:rgba(255,255,255,.06)}
+.eye:hover{color:var(--ink);background:rgba(35,75,50,0.06)}
 .eye .ico{transition:transform .3s var(--e)}
 .eye.on .ico{transform:scale(1.12);color:var(--bink)}
 .row{display:flex;justify-content:space-between;align-items:center;font-size:14px;gap:10px;flex-wrap:wrap}
@@ -341,7 +341,7 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus{
   min-height:50px;
   border:0;
   border-radius:12px;
-  background:linear-gradient(135deg,#3864d4 0%,var(--blue) 100%);
+  background:linear-gradient(135deg,#3F6B45 0%,var(--blue) 100%);
   color:#ffffff;
   font:600 16px "DM Sans",sans-serif;
   cursor:pointer;
@@ -350,11 +350,11 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus{
   justify-content:center;
   gap:10px;
   transition:transform .25s var(--e),box-shadow .3s;
-  box-shadow:0 10px 24px -8px rgba(74,124,247,.5);
+  box-shadow:0 10px 24px -8px rgba(95,143,98,0.5);
 }
-.sbtn:hover{transform:translateY(-1px);box-shadow:0 14px 28px -8px rgba(74,124,247,.7)}
+.sbtn:hover{transform:translateY(-1px);box-shadow:0 14px 28px -8px rgba(95,143,98,0.7)}
 .sbtn:disabled{opacity:.7;cursor:wait;transform:none}
-.sbtn::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.24) 50%,transparent 70%);transform:translateX(-120%);transition:transform .8s var(--e);pointer-events:none}
+.sbtn::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 30%,rgba(35,75,50,0.1) 50%,transparent 70%);transform:translateX(-120%);transition:transform .8s var(--e);pointer-events:none}
 .sbtn:hover::after{transform:translateX(120%)}
 
 .spin{width:18px;height:18px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:sp .7s linear infinite}
@@ -363,13 +363,13 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
 
 .msg{font-size:14px;border-radius:12px;padding:12px 14px;display:none;line-height:1.5}
 .msg.show{display:block;animation:fade .35s ease}
-.msg.err{background:rgba(229,72,77,.15);color:#ff8589;border:1px solid rgba(229,72,77,.3)}
-.msg.info{background:rgba(74,124,247,.12);color:var(--bink);border:1px solid rgba(74,124,247,.25)}
+.msg.err{background:rgba(229,72,77,0.15);color:#72181B;border:1px solid rgba(229,72,77,0.3)}
+.msg.info{background:rgba(95,143,98,0.12);color:var(--bink);border:1px solid rgba(95,143,98,0.25)}
 @keyframes fade{from{opacity:0;transform:translateY(-4px)}}
 
 .demo-pills{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}
 .demo-pills .btn{
-  background:#242321;
+  background:#FFFFFF;
   border:1px solid var(--line);
   color:var(--ink);
   font-weight:600;
@@ -381,18 +381,18 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
   cursor:pointer;
 }
 .demo-pills .btn:hover{
-  background:#2e2c29;
+  background:#F1F6EF;
   border-color:var(--blue);
   transform:translateY(-1px);
 }
 
 .newuni{margin-top:22px;padding-top:18px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
-.preview{border:1px dashed var(--line);border-radius:10px;padding:10px 12px;font-size:12.5px;color:var(--muted);margin-top:16px;background:rgba(255,255,255,.02)}
+.preview{border:1px dashed var(--line);border-radius:10px;padding:10px 12px;font-size:12.5px;color:var(--muted);margin-top:16px;background:rgba(35,75,50,0.02)}
 
 /* States */
 .state{display:none;text-align:center;animation:fade .45s ease}
 .state.show{display:block}
-.state .big{width:64px;height:64px;border-radius:20px;display:grid;place-items:center;margin:0 auto 18px;background:rgba(74,124,247,.16);color:var(--bink);animation:popin .7s var(--e)}
+.state .big{width:64px;height:64px;border-radius:20px;display:grid;place-items:center;margin:0 auto 18px;background:rgba(95,143,98,0.16);color:var(--bink);animation:popin .7s var(--e)}
 @keyframes popin{from{transform:scale(.4) rotate(-12deg);opacity:0}}
 .state .big .ico{width:32px;height:32px}
 .state h1{margin-bottom:10px;color:var(--ink)}
@@ -420,7 +420,7 @@ footer{display:block;text-align:center;font-size:13px;color:var(--muted);padding
 </style>
 </head><body>
 
-<div class="orb" aria-hidden="true" style="position:fixed;left:50%;top:32%;width:min(700px,120vw);aspect-ratio:1;translate:-50% -50%;border-radius:50%;background:radial-gradient(circle,rgba(74,124,247,.08),transparent 65%);z-index:-1;pointer-events:none"></div>
+<div class="orb" aria-hidden="true" style="position:fixed;left:50%;top:32%;width:min(700px,120vw);aspect-ratio:1;translate:-50% -50%;border-radius:50%;background:radial-gradient(circle,rgba(95,143,98,0.08),transparent 65%);z-index:-1;pointer-events:none"></div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-cap" viewBox="0 0 24 24"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></symbol>
@@ -501,7 +501,7 @@ footer{display:block;text-align:center;font-size:13px;color:var(--muted);padding
 
     <div class="showcase-footer">
       <span style="display:flex;align-items:center;gap:6px">
-        <span style="width:7px;height:7px;border-radius:50%;background:#34d399;display:inline-block"></span>
+        <span style="width:7px;height:7px;border-radius:50%;background:#34D399;display:inline-block"></span>
         Campus Verified
       </span>
       <span>Official Portal Access</span>
@@ -605,6 +605,14 @@ const ic=n=>`<svg class="ico"><use href="#i-${n}"/></svg>`;
 
 const _isLocal=['localhost','127.0.0.1'].includes(window.location.hostname);
 const UB_API_BASE=String((_isLocal?'/api/v1':(window.UB_CONFIG?.apiBase||''))).replace(/\/$/,'');
+// The email/password form and demo accounts sign in only inside the page (no server check), so they are
+// offered on a local preview only, or when a deployment opts in with UB_CONFIG.allowDemoLogin.
+const DEMO_LOGIN=_isLocal||window.UB_CONFIG?.allowDemoLogin===true;
+if(!DEMO_LOGIN){
+  const hideDemo=()=>document.querySelectorAll('.or,#form,.demo-pills,.preview').forEach(el=>el.remove());
+  // After the rest of this script has wired its handlers, so no handler looks up a removed element.
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(hideDemo,0));else setTimeout(hideDemo,0);
+}
 const UB_GOOGLE_CLIENT_ID=String(window.UB_CONFIG?.googleClientId||'675157891879-ufpn2fmb16n6qkq7qjjeclre6eaem085.apps.googleusercontent.com');
 
 let currentGoogleCredential = null;
@@ -669,6 +677,7 @@ try {
 } catch(e){}
 
 function route(email, pw){
+  if(!DEMO_LOGIN){msg('Use "Sign in with Google" with your university account.','err');return}
   let a = ACC[email.toLowerCase()];
   let role = a?.role || lookup(email);
   

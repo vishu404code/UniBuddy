@@ -2,39 +2,39 @@ const fs = require('fs');
 const assert = require('assert');
 const vm = require('vm');
 
-console.log('Testing Internal Portals Dark Theme (Landing Page Theme)...');
+console.log('Testing Internal Portals Light leafy Theme (Landing Page Theme)...');
 
 const html = fs.readFileSync('index.html', 'utf8');
 
 // 1. Verify CSS tokens for dark theme
 console.log('--- Step 1: Checking CSS design tokens ---');
-assert(html.includes(':root{--bg:#141413'), ':root must have dark background #141413');
-assert(html.includes('--bd:#34322e'), ':root must use dark borders #34322e');
-assert(html.includes('--ink:#faf9f5') || html.includes('--tx:#faf9f5'), 'Must use landing page text color #faf9f5');
+assert(html.includes(':root{--bg:#F7F9F5'), ':root must have light leafy background #F7F9F5');
+assert(html.includes('--bd:#DCE5D8'), ':root must use light leafy borders #DCE5D8');
+assert(html.includes('--ink:#26352A') || html.includes('--tx:#26352A'), 'Must use landing page text color #26352A');
 
 // Verify .sp-app dark theme variables
 assert(html.includes('.sp-app {'), '.sp-app definition must exist');
-assert(html.includes('--bg:#141413') || html.includes('--bg: #141413'), '.sp-app must have dark background #141413');
-assert(html.includes('--tx:#faf9f5') || html.includes('--tx: #faf9f5'), '.sp-app text must be #faf9f5');
-assert(html.includes('--ac:#4a7cf7') || html.includes('--ac: #4a7cf7'), '.sp-app accent must be landing page blue #4a7cf7');
-assert(html.includes('color-scheme:dark') || html.includes('color-scheme: dark'), '.sp-app must have dark color-scheme');
-console.log('✓ Dark theme variables and design tokens verified.');
+assert(html.includes('--bg:#F7F9F5') || html.includes('--bg: #F7F9F5'), '.sp-app must have light leafy background #F7F9F5');
+assert(html.includes('--tx:#26352A') || html.includes('--tx: #26352A'), '.sp-app text must be #26352A');
+assert(html.includes('--ac:#4B774F') || html.includes('--ac: #4B774F'), '.sp-app accent must be leafy green #4B774F');
+assert(html.includes('color-scheme:light') || html.includes('color-scheme: light'), '.sp-app must have light leafy color-scheme');
+console.log('✓ Light leafy theme variables and design tokens verified.');
 
 // 2. Verify component dark styles
-console.log('--- Step 2: Checking component dark styling ---');
-assert(html.includes('.sp-app aside{width:272px;flex:none;background:var(--bg-aside)'), 'Sidebar must have dark background');
-assert(html.includes('.sp-app .mn{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg-page)'), 'Main portal view must have dark background');
-assert(html.includes('header#tp{display:flex;align-items:center;gap:12px;padding:12px 24px;border-bottom:1px solid var(--bd);background:var(--bg-header)'), 'Header must have dark background');
-assert(html.includes('.sp-app .card{background:var(--bg-card)'), 'Cards must have dark card background');
-assert(html.includes('.sp-app table{width:100%;border-collapse:collapse;font-size:14px;color:#dedbcf}'), 'Tables must have dark-theme text color');
-assert(html.includes('.sp-app th{text-align:left;font-size:12px;font-weight:700;color:var(--mu);padding:12px 14px;background:#242321'), 'Table headers must have dark surface');
-assert(html.includes('.sp-app input,.sp-app textarea,.sp-app select{width:100%;font:inherit;color:var(--tx);background:#181716'), 'Inputs must have dark surface #181716');
-assert(html.includes('.modal{width:100%;max-width:490px;max-height:92vh;overflow:auto;background:#1e1d1b'), 'Modals must have dark surface #1e1d1b');
-assert(html.includes('.ov{position:fixed;inset:0;background:rgba(0,0,0,.72)'), 'Overlay backdrop must be dark rgba(0,0,0,.72)');
-console.log('✓ Sidebar, header, cards, tables, inputs, and modals verified in dark theme.');
+console.log('--- Step 2: Checking component light leafy styling ---');
+assert(html.includes('.sp-app aside{width:272px;flex:none;background:var(--bg-aside)'), 'Sidebar must have light leafy background');
+assert(html.includes('.sp-app .mn{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg-page)'), 'Main portal view must have light leafy background');
+assert(html.includes('header#tp{display:flex;align-items:center;gap:12px;padding:12px 24px;border-bottom:1px solid var(--bd);background:var(--bg-header)'), 'Header must have light leafy background');
+assert(html.includes('.sp-app .card{background:var(--bg-card)'), 'Cards must have light leafy card background');
+assert(html.includes('.sp-app table{width:100%;border-collapse:collapse;font-size:14px;color:#5F6F62}'), 'Tables must have light leafy-theme text color');
+assert(html.includes('.sp-app th{text-align:left;font-size:12px;font-weight:700;color:var(--mu);padding:12px 14px;background:#FFFFFF'), 'Table headers must have light leafy surface');
+assert(html.includes('.sp-app input,.sp-app textarea,.sp-app select{width:100%;font:inherit;color:var(--tx);background:#F7F9F5'), 'Inputs must have light leafy surface #F7F9F5');
+assert(html.includes('.modal{width:100%;max-width:490px;max-height:92vh;overflow:auto;background:#FFFFFF'), 'Modals must have light leafy surface #FFFFFF');
+assert(html.includes('.ov{position:fixed;inset:0;background:rgba(35,55,40,0.38)'), 'Overlay backdrop must be light leafy rgba(35,55,40,0.38)');
+console.log('✓ Sidebar, header, cards, tables, inputs, and modals verified in light leafy theme.');
 
 // 3. Verify that all 4 portals render cleanly in simulated JS environment
-console.log('--- Step 3: Verifying all 4 portals render in dark theme ---');
+console.log('--- Step 3: Verifying all 4 portals render in light leafy theme ---');
 
 function createMockEl(id = '', tag = 'div') {
   return {

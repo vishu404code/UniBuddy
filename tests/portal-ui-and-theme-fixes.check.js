@@ -3,26 +3,26 @@ const path = require('path');
 const assert = require('assert');
 const vm = require('vm');
 
-console.log('Testing UniBuddy Critical UI Fixes & Dark Theme Consistency...');
+console.log('Testing UniBuddy Critical UI Fixes & Light leafy Theme Consistency...');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 
-// 1. Verify Login Page Dark Theme
-console.log('--- Step 1: Checking Login Page Dark Theme CSS ---');
+// 1. Verify Login Page Light Leafy Theme
+console.log('--- Step 1: Checking Login Page Light leafy Theme CSS ---');
 assert(html.includes('.ub-login {'), 'Login page styles must exist');
-assert(html.includes('--bg: #141413;'), 'Login page must have dark canvas --bg #141413');
-assert(html.includes('--card: #201f1d;'), 'Login page must have dark card --card #201f1d');
-assert(html.includes('--ink: #faf9f5;'), 'Login page must have light ink --ink #faf9f5');
-assert(html.includes('--line: #34322e;'), 'Login page must have dark border --line #34322e');
-assert(html.includes('color-scheme: dark;'), 'Login page must declare color-scheme: dark');
-console.log('✓ Login Page Dark Theme CSS verified.');
+assert(html.includes('--bg: #F7F9F5;'), 'Login page must have light leafy canvas --bg #F7F9F5');
+assert(html.includes('--card: #FFFFFF;'), 'Login page must have light leafy card --card #FFFFFF');
+assert(html.includes('--ink: #26352A;'), 'Login page must have forest ink --ink #26352A');
+assert(html.includes('--line: #DCE5D8;'), 'Login page must have light leafy border --line #DCE5D8');
+assert(html.includes('color-scheme: light;'), 'Login page must declare color-scheme: light');
+console.log('✓ Login Page Light leafy Theme CSS verified.');
 
 // 2. Verify AI Assistant Suggestion Chips
 console.log('--- Step 2: Checking AI Assistant Suggestion Chips Styling ---');
 assert(html.includes('.sp-app .chip') || html.includes('.sp-app button.chip'), 'AI assistant suggestion chips must be styled in .sp-app');
-assert(html.includes('background:#242321 !important') || html.includes('background: #242321'), 'Suggestion buttons must have dark background');
-assert(html.includes('color:#faf9f5 !important') || html.includes('color: #faf9f5'), 'Suggestion buttons must have high contrast text');
-console.log('✓ AI Assistant Suggestion Chips dark styling verified.');
+assert(html.includes('background:#FFFFFF !important') || html.includes('background: #FFFFFF'), 'Suggestion buttons must have light leafy background');
+assert(html.includes('color:#26352A !important') || html.includes('color: #26352A'), 'Suggestion buttons must have high contrast text');
+console.log('✓ AI Assistant Suggestion Chips light leafy styling verified.');
 
 // 3. Verify .hd Transparent Heading Rules
 console.log('--- Step 3: Checking Transparent Headings in Portals ---');
@@ -31,11 +31,11 @@ assert(html.includes('background:transparent !important;') || html.includes('bac
 assert(html.includes('border:none !important') || html.includes('border:none !important;'), 'Heading borders must be removed');
 console.log('✓ Unwanted white rectangular boundary eliminated.');
 
-// 4. Verify Status Dropdown Dark Theme
+// 4. Verify Status Dropdown Light Leafy Theme
 console.log('--- Step 4: Checking Ticket Status Dropdown Styling ---');
 assert(!html.includes('id="qfl" aria-label="Filter status" style="width:auto;min-width:130px;padding:8px 12px;border-radius:10px;border:1px solid var(--bd);background:#ffffff;font-size:14px"'), 'Inline background:#ffffff on qfl must be removed');
-assert(html.includes('select#qfl'), 'select#qfl custom dark styles must exist');
-console.log('✓ Ticket Status Dropdown dark theme verified.');
+assert(html.includes('select#qfl'), 'select#qfl custom light leafy styles must exist');
+console.log('✓ Ticket Status Dropdown light leafy theme verified.');
 
 // 5. Verify Academic Year Removed from filterBar
 console.log('--- Step 5: Checking Academic Year in Documents & Announcements ---');
