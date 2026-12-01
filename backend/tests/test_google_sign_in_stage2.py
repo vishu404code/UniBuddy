@@ -326,7 +326,7 @@ async def test_new_student_stays_unassigned_when_several_campuses_exist():
 
 # --- pre-authorized Faculty -------------------------------------------------------------
 
-TARUN = "tarun.s26366@nst.rishihood.edu.in"
+PREAUTH_FACULTY = "preauth.faculty@campus.example.test"
 SONIPAT = "Rishihood University, Sonipat"
 
 
@@ -344,15 +344,15 @@ async def test_preauthorized_faculty_gets_a_faculty_profile_on_first_sign_in_and
     sb = FakeDataClient()
     sonipat_id = _campuses(sb)
 
-    session = await _sign_in(sb, verifier=_verifier(subject="google-tarun", email=TARUN, name="Tarun S"))
+    session = await _sign_in(sb, verifier=_verifier(subject="google-faculty", email=PREAUTH_FACULTY, name="Faculty Person"))
 
     assert [row["role"] for row in sb.tables["profiles"]] == ["faculty"]
     profile = sb.tables["profiles"][0]
-    assert profile["email"] == TARUN
+    assert profile["email"] == PREAUTH_FACULTY
     assert str(profile["campus_id"]) == sonipat_id
     assert profile["department_id"] is None
     assert read_session_token(session["access_token"], SECRET) == UUID(profile["id"])
-    assert sb.tables["account_identities"][0]["google_subject"] == "google-tarun"
+    assert sb.tables["account_identities"][0]["google_subject"] == "google-faculty"
 
 
 @pytest.mark.asyncio
@@ -360,7 +360,7 @@ async def test_preauthorized_email_match_ignores_case_and_surrounding_spaces():
     sb = FakeDataClient()
     _campuses(sb)
 
-    await _sign_in(sb, verifier=_verifier(subject="google-tarun", email=" Tarun.S26366@NST.rishihood.edu.in ", name="T"))
+    await _sign_in(sb, verifier=_verifier(subject="google-faculty", email=" PreAuth.Faculty@Campus.EXAMPLE.test ", name="T"))
 
     assert sb.tables["profiles"][0]["role"] == "faculty"
 
@@ -369,9 +369,9 @@ async def test_preauthorized_email_match_ignores_case_and_surrounding_spaces():
 async def test_preauthorized_account_row_left_without_a_profile_becomes_faculty_not_student():
     sb = FakeDataClient()
     sonipat_id = _campuses(sb)
-    _account(sb, subject="google-tarun", email=TARUN, with_profile=False)
+    _account(sb, subject="google-faculty", email=PREAUTH_FACULTY, with_profile=False)
 
-    await _sign_in(sb, verifier=_verifier(subject="google-tarun", email=TARUN, name="T"))
+    await _sign_in(sb, verifier=_verifier(subject="google-faculty", email=PREAUTH_FACULTY, name="T"))
 
     profile = sb.tables["profiles"][0]
     assert profile["role"] == "faculty"
@@ -384,7 +384,7 @@ async def test_unverified_preauthorized_email_gets_nothing():
     _campuses(sb)
 
     with pytest.raises(GoogleSignInError) as info:
-        await _sign_in(sb, verifier=_verifier(subject="google-tarun", email=TARUN, verified=False))
+        await _sign_in(sb, verifier=_verifier(subject="google-faculty", email=PREAUTH_FACULTY, verified=False))
 
     assert info.value.code == "google_unverified"
     assert sb.tables["profiles"] == []
@@ -396,7 +396,7 @@ async def test_preauthorized_faculty_is_not_created_when_the_campus_is_missing()
     sb.tables["campuses"] = [{"id": str(uuid4()), "name": "Another Campus", "code": "other"}]
 
     with pytest.raises(GoogleSignInError) as info:
-        await _sign_in(sb, verifier=_verifier(subject="google-tarun", email=TARUN))
+        await _sign_in(sb, verifier=_verifier(subject="google-faculty", email=PREAUTH_FACULTY))
 
     assert info.value.status_code == 503
     assert sb.tables["profiles"] == []

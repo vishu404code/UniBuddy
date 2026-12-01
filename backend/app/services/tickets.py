@@ -177,6 +177,9 @@ async def update_ticket(
 
     if updates:
         filters = {"id": f"eq.{ticket_id}", "status": f"eq.{ticket['status']}"}
+        if body.take_ticket:
+            # Two faculty taking the same ticket at once: only the first update matches.
+            filters["assigned_faculty_id"] = "is.null" if assigned_to is None else f"eq.{assigned_to}"
         updated = await sb.update_service("tickets", filters, updates)
         if not updated:
             raise DocumentConflict("Ticket was changed by someone else; reload and try again")

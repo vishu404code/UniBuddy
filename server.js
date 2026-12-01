@@ -3,8 +3,26 @@ const fs = require('fs');
 const path = require('path');
 
 const PORT = parseInt(process.env.PORT, 10) || 3000;
-const ALT_PORT = parseInt(process.env.ALT_PORT, 10) || 8099;
+const ALT_PORT = process.env.ALT_PORT === undefined ? 8099 : parseInt(process.env.ALT_PORT, 10);
 const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:8000';
+// Local preview server: listen on this machine only unless HOST is set on purpose.
+const HOST = process.env.HOST || '127.0.0.1';
+
+// Only these files are public. Everything else in the folder (backend/.env, .git, source code,
+// tests) is refused, so secrets in the working copy can never be downloaded through this server.
+const PUBLIC_FILES = new Set([
+  'index.html',
+  'login.html',
+  'logo.png',
+  'runtime-config.js',
+  'UniBuddy-Wireframes.pdf',
+]);
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+};
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -16,7 +34,8 @@ const MIME_TYPES = {
   '.jpeg': 'image/jpeg',
   '.gif': 'image/gif',
   '.svg': 'image/svg+xml',
-  '.ico': 'image/x-icon'
+  '.ico': 'image/x-icon',
+  '.pdf': 'application/pdf'
 };
 
 function handleRequest(req, res) {
@@ -43,56 +62,42 @@ function handleRequest(req, res) {
     return;
   }
 
-  let reqPath = req.url.split('?')[0];
+  let reqPath;
+  try {
+    reqPath = decodeURIComponent(req.url.split('?')[0]);
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'text/plain', ...SECURITY_HEADERS });
+    res.end('400 Bad Request');
+    return;
+  }
   if (reqPath === '/' || reqPath === '') {
     reqPath = '/index.html';
   } else if (reqPath === '/login') {
     reqPath = '/login.html';
   }
 
-  const filePath = path.join(__dirname, reqPath);
+  // Serve only a listed public file from the top of this folder. Any other path (a folder, a
+  // dotfile, "..", backend/.env) gets the app page for client-side routing, never the file.
+  const name = path.posix.normalize(reqPath).replace(/^\/+/, '');
+  const fileName = PUBLIC_FILES.has(name) ? name : 'index.html';
+  const filePath = path.join(__dirname, fileName);
 
-  // Security: prevent path traversal outside workspace
-  if (!filePath.startsWith(__dirname)) {
-    res.writeHead(403, { 'Content-Type': 'text/plain' });
-    res.end('403 Forbidden');
-    return;
-  }
-
-  fs.stat(filePath, (err, stats) => {
-    if (err || !stats.isFile()) {
-      // Fall back to index.html for single-page app routing
-      const indexPath = path.join(__dirname, 'index.html');
-      fs.readFile(indexPath, (readErr, content) => {
-        if (readErr) {
-          res.writeHead(404, { 'Content-Type': 'text/plain' });
-          res.end('404 Not Found');
-          return;
-        }
-        res.writeHead(200, { 'Content-Type': MIME_TYPES['.html'] });
-        res.end(content);
-      });
+  fs.readFile(filePath, (readErr, content) => {
+    if (readErr) {
+      res.writeHead(404, { 'Content-Type': 'text/plain', ...SECURITY_HEADERS });
+      res.end('404 Not Found');
       return;
     }
-
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-
-    fs.readFile(filePath, (readErr, content) => {
-      if (readErr) {
-        res.writeHead(500, { 'Content-Type': 'text/plain' });
-        res.end('500 Internal Server Error');
-        return;
-      }
-      res.writeHead(200, { 'Content-Type': contentType });
-      res.end(content);
-    });
+    res.writeHead(200, { 'Content-Type': contentType, ...SECURITY_HEADERS });
+    res.end(content);
   });
 }
 
 const server = http.createServer(handleRequest);
-server.listen(PORT, () => {
-  console.log(`UniBuddy server running at http://localhost:${PORT}/ and http://127.0.0.1:${PORT}/`);
+server.listen(PORT, HOST, () => {
+  console.log(`UniBuddy server running at http://${HOST === '127.0.0.1' ? 'localhost' : HOST}:${PORT}/`);
 });
 
 if (ALT_PORT && ALT_PORT !== PORT) {

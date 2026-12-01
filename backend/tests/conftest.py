@@ -72,3 +72,17 @@ class FakeProfileRepository:
 
     async def get_by_id(self, user_id: UUID):
         return self._profiles.get(str(user_id))
+
+
+# Pre-authorized accounts come from a setting in production. Tests use fictional addresses.
+TEST_PREAUTHORIZED_ACCOUNTS = {
+    "preauth.faculty@campus.example.test": ("faculty", "Rishihood University, Sonipat"),
+    "preauth.management@example.test": ("management", None),
+}
+
+
+@pytest.fixture(autouse=True)
+def _preauthorized_accounts(monkeypatch):
+    from app.services import google_sign_in
+
+    monkeypatch.setattr(google_sign_in, "PREAUTHORIZED_ACCOUNTS", dict(TEST_PREAUTHORIZED_ACCOUNTS))

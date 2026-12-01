@@ -21,8 +21,8 @@ from tests.fakes import FakeDataClient
 CLIENT_ID = "routing-test.apps.googleusercontent.com"
 SECRET = "r" * 40
 TOKEN = "y" * 30
-MANAGEMENT_EMAIL = "jaysinghf204@gmail.com"
-FACULTY_EMAIL = "tarun.s26366@nst.rishihood.edu.in"
+MANAGEMENT_EMAIL = "preauth.management@example.test"
+FACULTY_EMAIL = "preauth.faculty@campus.example.test"
 SONIPAT = "Rishihood University, Sonipat"
 
 
@@ -111,7 +111,7 @@ async def test_preauthorized_management_identity_gets_management_and_no_student_
     sb = FakeDataClient()
     _sonipat(sb)
 
-    await _sign_in(sb, MANAGEMENT_EMAIL, subject="google-jay")
+    await _sign_in(sb, MANAGEMENT_EMAIL, subject="google-mgmt")
 
     assert [row["role"] for row in sb.tables["profiles"]] == ["management"]
     assert sb.tables["profiles"][0]["campus_id"] is None
@@ -122,10 +122,10 @@ async def test_preauthorized_management_identity_gets_management_and_no_student_
 async def test_management_email_is_matched_case_insensitively_and_needs_a_verified_email():
     sb = FakeDataClient()
     with pytest.raises(GoogleSignInError):
-        await _sign_in(sb, "JaySinghF204@Gmail.com", verified=False)
+        await _sign_in(sb, "PreAuth.Management@Example.TEST", verified=False)
     assert sb.tables["profiles"] == []
 
-    await _sign_in(sb, "JaySinghF204@Gmail.com", subject="google-jay")
+    await _sign_in(sb, "PreAuth.Management@Example.TEST", subject="google-mgmt")
     assert sb.tables["profiles"][0]["role"] == "management"
 
 
@@ -141,7 +141,7 @@ async def test_other_accounts_are_never_promoted_to_management():
 async def test_faculty_preauthorization_is_unchanged():
     sb = FakeDataClient()
     _sonipat(sb)
-    await _sign_in(sb, FACULTY_EMAIL, subject="google-tarun")
+    await _sign_in(sb, FACULTY_EMAIL, subject="google-faculty")
     assert sb.tables["profiles"][0]["role"] == "faculty"
 
 

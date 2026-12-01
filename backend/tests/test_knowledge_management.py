@@ -131,7 +131,8 @@ def test_knowledge_stats_overview(km_harness):
 
 def test_health_services_diagnostics(km_harness):
     client, _, _ = km_harness
-    res = client.get(f"{API}/health/services")
+    assert client.get(f"{API}/health/services").status_code == 401  # diagnostics need a sign-in
+    res = client.get(f"{API}/health/services", headers=_auth(MANAGER_ID))
     assert res.status_code == 200
     data = res.json()
     assert "services" in data

@@ -11,6 +11,7 @@ so services don't change when the backend is switched.
 import asyncio
 import logging
 import re
+import threading
 from collections.abc import Callable
 from typing import Any
 from uuid import UUID
@@ -123,25 +124,46 @@ class PostgresClient:
         self._session_secret = session_secret
         self._objects = object_store
         # Production: a small pool, so each request reuses an open connection instead of paying for
-        # a new TLS handshake to Neon. Tests that inject `connect` keep their own connection behaviour.
+        # a new TLS handshake to Neon (several network round trips per request). Tests that inject
+        # `connect` keep their own connection behaviour. The pool is created on first use, so building
+        # a client never opens connections by itself.
+        self._use_pool = connect is None and ConnectionPool is not None
+        self._pool_size = pool_size
         self._pool: ConnectionPool | None = None
-        if connect is None and ConnectionPool is not None:
-            self._pool = ConnectionPool(
-                conninfo=dsn,
-                min_size=2,
-                max_size=pool_size,
-                kwargs={"row_factory": dict_row, "connect_timeout": 10},
-                timeout=8.0,
-                max_idle=45,
-                check=ConnectionPool.check_connection,
-                open=True,
-            )
+        self._pool_lock = threading.Lock()
+        if connect is None and ConnectionPool is None:
+            logger.warning("psycopg-pool is not installed: every database call opens a new connection")
         self._connect = connect or (lambda url: psycopg.connect(url, row_factory=dict_row))
+
+    def _get_pool(self) -> "ConnectionPool | None":
+        if not self._use_pool:
+            return None
+        with self._pool_lock:
+            if self._pool is None:
+                self._pool = ConnectionPool(
+                    conninfo=self._dsn,
+                    min_size=2,
+                    max_size=self._pool_size,
+                    kwargs={"row_factory": dict_row, "connect_timeout": 10},
+                    timeout=8.0,
+                    max_idle=45,
+                    # No per-checkout health check: it costs one extra database round trip on every
+                    # request. A dropped connection raises OperationalError, and _run_sync retries once.
+                    open=True,
+                )
+            return self._pool
+
+    def warm_up(self) -> None:
+        """Opens the pool's first connections now, so the first sign-in does not pay for them."""
+        pool = self._get_pool()
+        if pool is not None:
+            pool.wait(timeout=15.0)
 
     def _checkout(self):
         """Context manager that yields one connection; the pool commits or rolls back on exit."""
-        if self._pool is not None:
-            return self._pool.connection()
+        pool = self._get_pool()
+        if pool is not None:
+            return pool.connection()
         return self._connect(self._dsn)
 
     # --- helpers --------------------------------------------------------------------
@@ -160,12 +182,16 @@ class PostgresClient:
             for attempt in range(attempts):
                 try:
                     with self._checkout() as conn:
-                        if as_user is None:
-                            conn.execute("set local role service_role")
-                        else:
-                            conn.execute("set local role authenticated")
-                            conn.execute("select set_config('app.user_id', %s, true)", (str(as_user),))
-                        result = work(conn)
+                        # Pipeline mode: the role and user settings are sent together with the first
+                        # query of `work`, so they share its network round trip instead of costing
+                        # one each. Errors are still raised here, before the commit.
+                        with conn.pipeline():
+                            if as_user is None:
+                                conn.execute("set local role service_role")
+                            else:
+                                conn.execute("set local role authenticated")
+                                conn.execute("select set_config('app.user_id', %s, true)", (str(as_user),))
+                            result = work(conn)
                         conn.commit()
                         return result
                 except (psycopg.OperationalError, psycopg.errors.ConnectionException) as exc:

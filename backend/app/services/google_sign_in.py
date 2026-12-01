@@ -10,6 +10,7 @@ Google verifies the person and the email. The database decides access:
 """
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Callable
@@ -19,33 +20,68 @@ from uuid import UUID, uuid4
 from app.auth.google_identity import GoogleAuthError, GoogleIdentity, verify_google_id_token
 from app.auth.linking import ProfileRecord, SignInOutcome, decide_sign_in
 from app.auth.session import issue_session_token
+from app.config import settings
 from app.services.errors import DataServiceError
 
 logger = logging.getLogger("unibuddy.auth")
 ACCOUNT_COLUMNS = "id,email,google_subject"
 Verifier = Callable[[str, str], dict[str, Any]]
 
+_CAMPUS_CACHE_SECONDS = 300.0
+
+
 async def _get_single_campus_id(sb) -> str | None:
-    cached = getattr(sb, "_cached_single_campus_id", None)
-    if cached is not None:
-        return cached
-    campuses = await sb.select_service("campuses", {"select": "id"})
-    if len(campuses) == 1:
-        cid = str(campuses[0]["id"])
-        try:
-            sb._cached_single_campus_id = cid
-        except Exception:
-            pass
-        return cid
-    return None
+    """The only campus's id, or None when there are none or several.
+
+    Both answers are kept for a few minutes on the client, so a sign-in does not query the campus
+    list every time (before, a Student without a campus paid for two campus queries per sign-in).
+    """
+    cached = getattr(sb, "_cached_single_campus", None)
+    if cached is not None and cached[0] > time.monotonic():
+        return cached[1]
+    campuses = await sb.select_service("campuses", {"select": "id", "limit": "2"})
+    cid = str(campuses[0]["id"]) if len(campuses) == 1 else None
+    try:
+        sb._cached_single_campus = (time.monotonic() + _CAMPUS_CACHE_SECONDS, cid)
+    except Exception:
+        pass
+    return cid
 
 # Pre-authorized roles, decided on the server. A verified Google email listed here gets that role on
 # its first sign-in, before any default Student profile is created. Faculty needs a campus to see its
 # campus records, so it is set by name. Management has no campus. No department is set here.
-PREAUTHORIZED_ACCOUNTS: dict[str, tuple[str, str | None]] = {
-    "tarun.s26366@nst.rishihood.edu.in": ("faculty", "Rishihood University, Sonipat"),
-    "jaysinghf204@gmail.com": ("management", None),
-}
+# The list comes from the PREAUTHORIZED_ACCOUNTS_JSON setting, never from the source code.
+_PREAUTHORIZED_ROLES = frozenset({"faculty", "management"})
+
+
+def load_preauthorized_accounts(raw: str | None) -> dict[str, tuple[str, str | None]]:
+    """Parses the setting. Invalid entries are skipped with a warning, so a typo never grants a role."""
+    if not raw or not raw.strip():
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        logger.warning("PREAUTHORIZED_ACCOUNTS_JSON is not valid JSON; no accounts are pre-authorized")
+        return {}
+    if not isinstance(data, dict):
+        logger.warning("PREAUTHORIZED_ACCOUNTS_JSON must be a JSON object; no accounts are pre-authorized")
+        return {}
+    accounts: dict[str, tuple[str, str | None]] = {}
+    for email, value in data.items():
+        role, campus = (value + [None])[:2] if isinstance(value, list) else (None, None)
+        if not isinstance(email, str) or "@" not in email or role not in _PREAUTHORIZED_ROLES:
+            logger.warning("Skipping an invalid pre-authorized account entry")
+            continue
+        if role == "faculty" and not (isinstance(campus, str) and campus.strip()):
+            logger.warning("Skipping a pre-authorized Faculty entry without a campus name")
+            continue
+        accounts[email.strip().lower()] = (role, campus.strip() if role == "faculty" else None)
+    return accounts
+
+
+PREAUTHORIZED_ACCOUNTS: dict[str, tuple[str, str | None]] = load_preauthorized_accounts(
+    settings.preauthorized_accounts_json
+)
 
 
 class GoogleSignInError(Exception):
@@ -122,7 +158,7 @@ async def _create_student_profile(sb, account_id: UUID, identity: GoogleIdentity
     await _assign_existing_campus(sb, account_id)
 
 
-async def _assign_existing_campus(sb, account_id: UUID) -> None:
+async def _assign_existing_campus(sb, account_id: UUID) -> str | None:
     """A Student gets the campus only when exactly one campus exists in the database, so no campus is
     invented or guessed. With several campuses the Student stays unassigned for an authorized person.
 
@@ -130,7 +166,7 @@ async def _assign_existing_campus(sb, account_id: UUID) -> None:
     sign-in: the Student can still use the app, and the next sign-in tries again."""
     campus_id = await _get_single_campus_id(sb)
     if not campus_id:
-        return
+        return None
     try:
         await sb.rpc_service(
             "assign_campus_to_student",
@@ -138,6 +174,8 @@ async def _assign_existing_campus(sb, account_id: UUID) -> None:
         )
     except DataServiceError:
         logger.warning("Campus could not be assigned to a new Student; sign-in continues")
+        return None
+    return campus_id
 
 
 async def _get_profile_and_healing_status(sb, account_id: UUID) -> tuple[dict[str, Any] | None, bool]:
@@ -219,8 +257,7 @@ async def _resolve_account_and_user(sb, identity: GoogleIdentity, verifier_ok: b
         await _create_profile(sb, account_id, identity)
         profile_row, _ = await _get_profile_and_healing_status(sb, account_id)
     elif needs_healing:
-        await _assign_existing_campus(sb, account_id)
-        campus_id = await _get_single_campus_id(sb)
+        campus_id = await _assign_existing_campus(sb, account_id)
         if campus_id:
             profile_row["campus_id"] = campus_id
 

@@ -1,7 +1,9 @@
+import re
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from pydantic import BaseModel
 
 from app.config import settings
 from app.middleware.auth import CurrentSession, session_with_roles
@@ -23,6 +25,8 @@ from app.services.documents import (
     replace_document,
     reprocess_document,
     require_university_wide_permission,
+    restore_document,
+    set_document_scope,
     unpublish_document,
     update_document_metadata,
     update_text_content,
@@ -297,6 +301,65 @@ async def archive(
         sb=sb, user=session.user, access_token=session.access_token, document_id=document_id
     )
     return _to_out(row)
+
+
+class ScopeIn(BaseModel):
+    scope: Literal["campus", "university_wide"]
+
+
+@router.post("/{document_id}/restore", response_model=DocumentOut)
+async def restore(
+    document_id: UUID,
+    session: Annotated[CurrentSession, Depends(session_with_roles(*STAFF_ROLES))],
+    sb: PostgresClient = Depends(get_data_client),
+):
+    """Brings an archived document back as a draft. The page's Restore button calls this."""
+    row = await restore_document(
+        sb=sb, user=session.user, access_token=session.access_token, document_id=document_id
+    )
+    return _to_out(row)
+
+
+@router.post("/{document_id}/scope", response_model=DocumentOut)
+async def change_scope(
+    document_id: UUID,
+    body: ScopeIn,
+    session: Annotated[CurrentSession, Depends(session_with_roles("authority"))],
+    sb: PostgresClient = Depends(get_data_client),
+):
+    """Changes a draft's scope (campus or university-wide). Authority only."""
+    row = await set_document_scope(
+        sb=sb, user=session.user, access_token=session.access_token, document_id=document_id, scope=body.scope
+    )
+    return _to_out(row)
+
+
+@router.get("/{document_id}/file")
+async def download_file(
+    document_id: UUID,
+    session: Annotated[CurrentSession, Depends(session_with_roles(*ALL_SIGNED_IN))],
+    sb: PostgresClient = Depends(get_data_client),
+):
+    """Streams the stored PDF to a person who may read the document. The database's row rules
+    decide that: the row is read as the signed-in person, so an unreadable document is a 404."""
+    rows = await sb.select_as_user(
+        session.access_token, "documents",
+        {"select": "id,title,storage_path,original_filename", "id": f"eq.{document_id}"},
+    )
+    if not rows or not rows[0].get("storage_path"):
+        raise HTTPException(404, "Document file not found")
+    row = rows[0]
+    data = await sb.download_object(settings.r2_bucket, row["storage_path"])
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", row.get("original_filename") or "document.pdf")[:120] or "document.pdf"
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{safe_name}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.delete("/{document_id}")

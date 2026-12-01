@@ -2,12 +2,16 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.ai.gemini_client import AIServiceError
 from app.config import settings
+from app.middleware.auth import CurrentSession, session_with_roles
+from app.middleware.rate_limit import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.routes.admin import router as admin_router
 from app.routes.announcements import router as announcements_router
 from app.routes.auth import router as auth_router
@@ -29,6 +33,13 @@ logger = logging.getLogger("unibuddy")
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     worker_task = None
+    if settings.database_url and settings.session_secret:
+        # Open the database pool before the first request, so the first sign-in after a deploy or
+        # restart does not wait for new TLS connections. A failure here is logged, not fatal.
+        try:
+            await asyncio.to_thread(get_data_client().warm_up)
+        except Exception as exc:  # noqa: BLE001 - startup must not fail on a slow database
+            logger.warning("Database pool warm-up did not finish: %s", type(exc).__name__)
     if settings.document_worker_enabled and settings.database_url and settings.session_secret:
         ai = get_ai_client() if settings.gemini_api_key else None
         worker_task = asyncio.create_task(run_forever(get_data_client(), ai))
@@ -42,13 +53,29 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
 
+# The browser sends the session as an Authorization header, never as a cookie, so credentialed
+# cross-origin requests are not needed. Turning them off means a listed origin can never ride on
+# cookies, and only the methods and headers the app uses are allowed.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+    max_age=600,
 )
+app.add_middleware(
+    RateLimitMiddleware,
+    api_prefix=settings.api_v1_prefix,
+    auth_limit=settings.rate_limit_auth_per_minute,
+    chat_limit=settings.rate_limit_chat_per_minute,
+    trust_forwarded_for=settings.trust_forwarded_for,
+)
+app.add_middleware(SecurityHeadersMiddleware)
+
+# Service diagnostics reveal configuration and can start paid Gemini calls, so only Management and
+# Super Admin may run them. The plain /health check stays public for uptime pings.
+DIAGNOSTIC_ROLES = ("management", "super_admin")
 
 
 @app.exception_handler(DocumentError)
@@ -99,7 +126,7 @@ def health_check():
 
 
 @app.get(f"{settings.api_v1_prefix}/health/services")
-async def health_services():
+async def health_services(_session: Annotated[CurrentSession, Depends(session_with_roles(*DIAGNOSTIC_ROLES))]):
     """Separately tests connectivity to Database, AI, Storage and Auth."""
     results = {
         "database": {"status": "unconfigured", "details": None},
@@ -117,7 +144,9 @@ async def health_services():
             results["database"] = {"status": "connected", "details": "Neon PostgreSQL OK"}
         except Exception as exc:
             all_ok = False
-            results["database"] = {"status": "error", "details": str(exc)}
+            # The exception text can hold host names or user names; it stays in the server log.
+            logger.warning("Database health check failed: %s", exc)
+            results["database"] = {"status": "error", "details": type(exc).__name__}
     else:
         results["database"] = {
             "status": "unconfigured",
@@ -155,22 +184,19 @@ async def health_services():
 
     # 4. Google Auth
     if settings.google_client_id:
-        results["google_auth"] = {
-            "status": "configured",
-            "client_id": settings.google_client_id[:16] + "...",
-        }
+        results["google_auth"] = {"status": "configured"}
     else:
         results["google_auth"] = {
             "status": "unconfigured",
             "details": "GOOGLE_CLIENT_ID not set in backend/.env",
         }
 
-    status_code = 200 if (settings.database_url and all_ok) else 200
-    return JSONResponse(status_code=status_code, content={"ready": all_ok, "services": results})
+    # Always 200: the body's "ready" flag says whether every configured service answered.
+    return JSONResponse(content={"ready": all_ok, "services": results})
 
 
 @app.post(f"{settings.api_v1_prefix}/health/diagnose-gemini")
-async def diagnose_gemini_endpoint():
+async def diagnose_gemini_endpoint(_session: Annotated[CurrentSession, Depends(session_with_roles(*DIAGNOSTIC_ROLES))]):
     """Diagnostic endpoint to test live Gemini API connection without exposing secrets."""
     if not settings.gemini_api_key:
         return JSONResponse(

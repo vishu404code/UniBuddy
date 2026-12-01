@@ -24,6 +24,18 @@ class Settings(BaseSettings):
     # Google OAuth client ID (public). Used to check that a Google ID token was issued for this app.
     google_client_id: str | None = None
 
+    # Accounts that get a Faculty or Management profile on their first verified Google sign-in,
+    # instead of the default Student profile. JSON object: {"email": ["faculty", "Campus name"],
+    # "email2": ["management", null]}. Kept out of the source code so privileged grants are a
+    # deployment decision, not something anyone who can read the repository can see or change.
+    preauthorized_accounts_json: str = ""
+
+    # Per-client request limits (requests per minute) for the endpoints that are public or costly.
+    # 0 turns a limit off. Behind a proxy (Render), the client address is the last X-Forwarded-For hop.
+    rate_limit_auth_per_minute: int = 60
+    rate_limit_chat_per_minute: int = 30
+    trust_forwarded_for: bool = True
+
     # Cloudflare R2 (S3-compatible) for private PDFs. Server-side only.
     storage_backend: str = "r2"
     local_storage_dir: str = ".local-data/objects"
