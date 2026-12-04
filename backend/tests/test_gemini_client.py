@@ -178,3 +178,18 @@ async def test_connection_reports_sanitized_error_when_embedding_fails():
     assert result["embedding"]["reason"] == "INVALID_ARGUMENT/API_KEY_INVALID"
     assert result["chat"]["ok"] is True
     assert KEY not in str(result)
+
+
+@pytest.mark.asyncio
+async def test_googles_own_message_is_logged_with_keys_removed(caplog):
+    leaked = "AIza" + "x" * 35
+    error = genai_errors.APIError(400, {"error": {"message": f"User location is not supported for the API use. {leaked}",
+                                                  "status": "FAILED_PRECONDITION"}})
+
+    with caplog.at_level("WARNING", logger="unibuddy.gemini"), pytest.raises(AIServiceError) as info:
+        await _client(FakeModels(generate_error=error)).complete("s", "u")
+
+    logged = caplog.text
+    assert "Google says: User location is not supported for the API use." in logged
+    assert leaked not in logged and leaked not in str(info.value)
+    assert info.value.reason == "FAILED_PRECONDITION/LOCATION_UNSUPPORTED"

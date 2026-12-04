@@ -77,7 +77,10 @@ def _structured_page_text(page) -> str:
         # The table finder looks for ruled lines; a page without any drawn lines has no table it can find,
         # and skipping it keeps plain text pages fast (about 60 ms a page otherwise).
         has_lines = bool(page.get_cdrawings())
-        tables = list(page.find_tables().tables)[:MAX_TABLES_PER_PAGE] if has_lines else []
+        # use_layout=False keeps the ruled-line table finder and skips PyMuPDF's machine-learning layout model.
+        # That model loads onnxruntime and numpy and took an 85 KB, 7-page PDF from about 50 MB to about 430 MB,
+        # which crashed the 512 MB Render instance twice on 4 Dec 2026. The tables found were the same.
+        tables = list(page.find_tables(use_layout=False).tables)[:MAX_TABLES_PER_PAGE] if has_lines else []
     except Exception:  # table detection is best effort; the text itself is still read below
         tables = []
     table_rects = [pymupdf.Rect(t.bbox) for t in tables]

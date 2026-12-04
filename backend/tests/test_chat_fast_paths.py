@@ -163,8 +163,9 @@ async def test_a_stalled_answer_becomes_the_visible_reply(monkeypatch):
 
     result = await _ask(sb, HangingAnswerAI(), "When is the fee due?")
 
-    assert result.answer.text == UNAVAILABLE_MESSAGE
-    assert result.answer.citations == []
+    # A passage matched, so it is quoted with its citation rather than replaced by "could not check".
+    assert result.answer.text != UNAVAILABLE_MESSAGE
+    assert result.answer.abstained is False and len(result.answer.citations) == 1
 
 
 @pytest.mark.asyncio

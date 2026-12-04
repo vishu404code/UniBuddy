@@ -110,6 +110,40 @@ def abstain() -> Answer:
     return Answer(text=ABSTAIN_MESSAGE, citations=[], abstained=True)
 
 
+# Used only when the answer model cannot be reached but matching passages were already found. The passages are
+# quoted word for word (whitespace aside) from documents and announcements the student is allowed to see, so
+# nothing is generated and nothing can be invented. It is a safety net, not a replacement for model answers.
+QUOTED_INTRO = (
+    "The AI answer is not available right now, so these are excerpts from official university sources "
+    "that match your question:"
+)
+QUOTED_PASSAGES = 3
+QUOTED_PASSAGE_CHARS = 450
+
+
+def _excerpt(text: str, limit: int = QUOTED_PASSAGE_CHARS) -> str:
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit(" ", 1)[0] + " …"
+
+
+def quoted_answer(evidence: list[Evidence]) -> Answer:
+    if not evidence:
+        return abstain()
+    position: dict[tuple[UUID, int | None], int] = {}
+    citations: list[Citation] = []
+    lines = [QUOTED_INTRO]
+    for source in evidence[:QUOTED_PASSAGES]:
+        key = (source.document_id, source.page_number)
+        if key not in position:
+            citations.append(Citation(document_id=source.document_id, title=source.title, page=source.page_number,
+                                      kind=source.kind))
+            position[key] = len(citations)
+        lines.append(f'- "{_excerpt(source.content)}" [{position[key]}]')
+    return Answer(text="\n".join(lines), citations=citations, abstained=False)
+
+
 async def answer_question(question: str, evidence: list[Evidence], generator: TextGenerator) -> Answer:
     if not evidence:
         return abstain()

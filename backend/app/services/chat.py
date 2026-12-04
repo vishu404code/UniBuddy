@@ -12,6 +12,7 @@ from app.ai.rag import (
     Evidence,
     answer_question,
     merge_part_evidence,
+    quoted_answer,
     select_evidence,
     split_question_parts,
     word_coverage,
@@ -310,9 +311,18 @@ async def _answer(
             # Nothing found by exact words, and the meaning search could not run: an honest "could not check".
             raise AIServiceError(f"embedding failed and no exact-word match ({meta.get('error_code')})")
 
-    answer = await _timed(timings, "answer_ms", _model_call(
-        "answer", answer_question(question, evidence, _UsageRecordingGenerator(ai, sb)),
-    ))
+    try:
+        answer = await _timed(timings, "answer_ms", _model_call(
+            "answer", answer_question(question, evidence, _UsageRecordingGenerator(ai, sb)),
+        ))
+    except AIServiceError as exc:
+        if not evidence:
+            raise
+        # The passages were found without the model, so the student still gets them, quoted and cited. The failure
+        # stays visible: it is logged, the answer call is recorded as a failure, and the event's error_code says so.
+        logger.warning("Answer model failed; quoting %d matching passages instead: %s", len(evidence), exc)
+        meta["error_code"] = f"quoted after {_error_code(exc)}"[:80]
+        answer = quoted_answer(evidence)
     meta.update(outcome="refused" if answer.abstained else "answered", citation_count=len(answer.citations))
     # Counts and durations only, never the question or the answer.
     logger.info(

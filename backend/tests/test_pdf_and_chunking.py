@@ -107,3 +107,19 @@ def test_chunks_after_a_heading_start_with_it_and_stay_within_the_limit():
     assert len(chunks) > 2
     assert all(c.content.startswith("## Hostel Rules") for c in chunks)  # the section carries onto page 2
     assert all(len(c.content) <= 200 for c in chunks)
+
+
+def test_table_reading_does_not_load_the_machine_learning_layout_model():
+    """PyMuPDF's layout model (onnxruntime + numpy) took a 7-page PDF to about 430 MB and crashed the 512 MB
+    Render instance on 4 Dec 2026. Run in a fresh interpreter so other tests' imports do not hide it."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, tests.test_pdf_and_chunking as t; from app.ai.pdf_extractor import extract_pages; "
+        "text = '\\n'.join(p.text for p in extract_pages(t._structured_pdf()).pages); "
+        "assert 'onnxruntime' not in sys.modules, 'layout model loaded'; print(text)"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr[-500:]
+    assert "CS-301" in result.stdout and "Exam date" in result.stdout  # the table is still read

@@ -45,7 +45,7 @@ class AIServiceError(Exception):
         self.reason = reason
 
 
-def _sanitize_error_text(message: Any) -> str | None:
+def _sanitize_error_text(message: Any, limit: int = 60) -> str | None:
     """Redacts keys, tokens, emails, and URLs from an SDK error message before logging or returning."""
     raw = " ".join(str(message or "").split())
     if not raw:
@@ -55,7 +55,7 @@ def _sanitize_error_text(message: Any) -> str | None:
     cleaned = re.sub(r"(?i)bearer\s+\S+", "Bearer <redacted>", cleaned)
     cleaned = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "<email>", cleaned)
     cleaned = re.sub(r"[A-Za-z0-9_-]{24,}", "<redacted>", cleaned)
-    return cleaned[:60] or None
+    return cleaned[:limit] or None
 
 
 def _classify_message(message: Any) -> str | None:
@@ -145,6 +145,11 @@ class GeminiClient:
                     await asyncio.sleep(RETRY_DELAY_SECONDS + random.random() * 0.4)
                     continue
                 suffix = f" ({reason})" if reason else ""
+                # Google's own short message (for example "User location is not supported for the API use."),
+                # with keys, tokens, emails and long ids removed. Logged only; never returned to users.
+                google_text = _sanitize_error_text(getattr(exc, "message", None), limit=160)
+                if google_text:
+                    logger.warning("Gemini %s returned HTTP %s; Google says: %s", label, code, google_text)
                 raise AIServiceError(f"Gemini {label} returned HTTP {code}{suffix}", status=code, reason=reason) from exc
             except Exception as exc:
                 raise AIServiceError(f"Gemini {label} request failed ({type(exc).__name__})") from exc
