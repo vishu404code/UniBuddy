@@ -136,4 +136,48 @@ assert(popup.includes(longBody.trim()) && popup.includes('ann-body') && popup.in
 assert(popup.includes('Exams') && popup.includes('4/12/2026') && popup.includes('data-a="mc"'), 'Popup shows category, date and a close button');
 assert(typeof evalInCtx('closeModal') === 'function' && typeof evalInCtx('patchChildren') === 'function', 'Esc/overlay close and the in-place page patch exist');
 
-console.log('✓ Assistant choice, announcement citations and the student announcement popup verified.');
+// Student Portal always opens on a fresh New Chat and keeps previous conversations in Recent Chats.
+(async () => {
+  evalInCtx(`
+    S.role = 'student';
+    S.view = 'chat';
+    S.user = { id: 'u-fresh', role: 'student', full_name: 'Fresh Student' };
+    S.chat = [];
+    S.hist = [];
+    S.conversationId = null;
+    S.restoredChat = false;
+    S.chatOwner = 'u-fresh';
+    localStorage.setItem('ub-token', 'fake-jwt');
+    apiCall = async (path) => {
+      if (path.startsWith('/chat/conversations?')) {
+        return { ok: true, status: 200, data: { items: [{ id: 'conv-prev-1', title: 'Previous chat' }] } };
+      }
+      if (path === '/chat/conversations/conv-prev-1/messages?limit=100') {
+        return { ok: true, status: 200, data: { items: [{ id: 'm1', role: 'user', content: 'Old question', created_at: new Date().toISOString() }] } };
+      }
+      return { ok: true, status: 200, data: { items: [] } };
+    };
+  `);
+  await evalInCtx("loadViewData('chat')");
+  assert.strictEqual(evalInCtx('S.hist.length'), 1, 'Recent Chats still loads previous conversations');
+  assert.strictEqual(evalInCtx('S.conversationId'), null, 'Student Portal does not auto-select previous conversation');
+  assert.strictEqual(evalInCtx('S.chat.length'), 0, 'Student Portal opens on a fresh New Chat');
+
+  // Manual selection from Recent Chats opens the selected conversation without altering history.
+  const opened = await evalInCtx("openConversation('conv-prev-1', false)");
+  assert.strictEqual(opened, true, 'Student can manually open a previous conversation');
+  assert.strictEqual(evalInCtx('S.conversationId'), 'conv-prev-1', 'Manual selection sets active conversationId');
+  assert.strictEqual(evalInCtx('S.chat.length'), 1, 'Manual selection loads conversation messages');
+  assert.strictEqual(evalInCtx('S.hist.length'), 1, 'Recent Chats list remains intact');
+
+  // Switching to New Chat clears active messages without removing Recent Chats.
+  evalInCtx('newChat()');
+  assert.strictEqual(evalInCtx('S.conversationId'), null, 'newChat clears conversationId');
+  assert.strictEqual(evalInCtx('S.chat.length'), 0, 'newChat clears active chat messages');
+  assert.strictEqual(evalInCtx('S.hist.length'), 1, 'newChat preserves Recent Chats');
+
+  console.log('✓ Assistant choice, announcement citations, student announcement popup, and fresh New Chat verified.');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

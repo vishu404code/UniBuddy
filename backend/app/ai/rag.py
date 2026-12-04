@@ -175,6 +175,12 @@ STOPWORDS = frozenset(
 )
 
 
+QUERY_FILLER_WORDS = frozenset(
+    "tell please explain describe know need want give find show much many long there here "
+    "work works working used using document documents file pdf details info information".split()
+)
+
+
 def _content_words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) >= 3 and w not in STOPWORDS}
 
@@ -245,9 +251,11 @@ def merge_part_evidence(per_part: list[list[Evidence]], limit: int) -> list[Evid
 
 
 def word_coverage(question: str, text: str) -> float:
-    """Share of the question's content words that appear in the text (0 to 1). Used to keep only passages found by
+    """Share of the question's topical words that appear in the text (0 to 1). Used to keep only passages found by
     exact words that really are about the question, when there is no meaning (vector) score to rely on."""
-    asked = {w[:5] for w in _content_words(question)}  # a 5-letter stem: "policy" and "policies" match
+    words = _content_words(question)
+    topical = words - QUERY_FILLER_WORDS
+    asked = {w[:5] for w in (topical or words)}  # a 5-letter stem: "policy" and "policies" match
     if not asked:
         return 0.0
     return len(asked & {w[:5] for w in _content_words(text)}) / len(asked)

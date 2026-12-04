@@ -167,6 +167,7 @@ async def _model_call(label: str, awaitable):
 # this share of the question's content words, so a single shared word ("notice", "exam") does not bring in an
 # unrelated source.
 MIN_WORD_COVERAGE = 0.5
+KEYWORD_CANDIDATES = 20
 MAX_ANNOUNCEMENT_SOURCES = 2
 ANNOUNCEMENT_CHARS = 1500
 
@@ -276,12 +277,20 @@ async def _answer(
     meta["search_mode"] = mode
 
     if vectors is None:
-        # Exact-word passages carry no meaning score: keep only those clearly about their part of the question.
-        match_rows = [
-            [r for r in rows if r.get("keyword_hit") or word_coverage(part, r["content"]) >= MIN_WORD_COVERAGE]
-            for part, rows in zip(parts, match_rows)
-        ]
-        per_part = [select_evidence(rows, min_similarity=-1.0, limit=top_k) for rows in match_rows]
+        # Exact-word passages carry no meaning score: check both title and content, keep those clearly about their
+        # part of the question, and rank higher-coverage matches first before slicing to top_k.
+        filtered_parts = []
+        for part, rows in zip(parts, match_rows):
+            scored = []
+            for r in rows:
+                content_cov = word_coverage(part, r["content"])
+                searchable = f"{r.get('title') or ''} {r['content']}"
+                cov = word_coverage(part, searchable)
+                if r.get("keyword_hit") or (content_cov > 0 and cov >= MIN_WORD_COVERAGE):
+                    scored.append(((bool(r.get("keyword_hit")), content_cov, cov, float(r.get("score") or 0.0)), r))
+            scored.sort(key=lambda item: item[0], reverse=True)
+            filtered_parts.append([r for _, r in scored])
+        per_part = [select_evidence(rows, min_similarity=-1.0, limit=top_k) for rows in filtered_parts]
     else:
         per_part = [select_evidence(rows, min_similarity=min_similarity, limit=top_k) for rows in match_rows]
     if not per_part:
@@ -328,8 +337,10 @@ async def _search_chunks(sb: PostgresClient, access_token: str, vector, text: st
         if not _text_search_available:
             return []
         try:
+            # Request a broader candidate window (capped at 20 by SQL) so generic-word matches don't crowd out
+            # high-coverage chunks before Python filters and ranks them.
             return await sb.rpc_as_user(access_token, "search_document_chunks_text",
-                                        {"query_text": text, "match_count": top_k})
+                                        {"query_text": text, "match_count": max(top_k, KEYWORD_CANDIDATES)})
         except DataServiceError as exc:
             if exc.status_code != 501:
                 raise

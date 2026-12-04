@@ -218,3 +218,58 @@ async def test_gemini_does_not_retry_a_key_or_request_error_and_names_it(monkeyp
     assert len(calls) == 1
     assert raised.value.status == 400 and raised.value.reason == "INVALID_ARGUMENT/API_KEY_INVALID"
     assert "unused" not in str(raised.value)  # the key never appears in the error
+
+
+@pytest.mark.asyncio
+async def test_keyword_fallback_ignores_filler_words_matches_title_and_uses_broad_candidate_window():
+    sb = FakeDataClient()
+    add_ready_document(sb)
+    noisy = [
+        {"chunk_id": str(uuid4()), "document_id": str(uuid4()), "title": "General Notice",
+         "page_number": 1, "content": "Please explain university rules and student information.",
+         "similarity": 0.0, "keyword_hit": False, "score": 2.0}
+        for _ in range(5)
+    ]
+    target_doc_id = str(uuid4())
+    target = {
+        "chunk_id": str(uuid4()), "document_id": target_doc_id, "title": "Buildguard AI.",
+        "page_number": 1, "content": "Buildguard detects structural defects automatically using computer vision.",
+        "similarity": 0.0, "keyword_hit": False, "score": 0.5,
+    }
+    sb.rpc_responses["search_document_chunks_text"] = [*noisy, target]
+    ai = _BrokenEmbeddingAI(reply="Buildguard AI detects structural defects automatically [1].")
+
+    result = await _ask(sb, ai, "Please explain how Buildguard AI works")
+
+    assert result.answer.abstained is False
+    assert [c.title for c in result.answer.citations] == ["Buildguard AI."]
+    assert sb.rpc_calls[0][2]["match_count"] >= 20
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("raw_message", "expected_reason"),
+    [
+        ("User location is not supported for the API use.", "FAILED_PRECONDITION/LOCATION_UNSUPPORTED"),
+        ("Gemini API free tier is not available in your country. Please enable billing.", "FAILED_PRECONDITION/BILLING_OR_FREE_TIER"),
+        ("Project terms of service not accepted for key AIzaSySecretKeyValue1234567890", "FAILED_PRECONDITION/Project terms of service not accepted for key <redacted>"),
+    ],
+)
+async def test_failed_precondition_message_is_classified_safely(raw_message, expected_reason):
+    class _PrecondError(gemini_client.genai_errors.APIError):
+        def __init__(self, msg):
+            Exception.__init__(self, msg)
+            self.code = 400
+            self.status = "FAILED_PRECONDITION"
+            self.message = msg
+            self.details = {"error": {"message": msg, "status": "FAILED_PRECONDITION"}}
+
+    async def embed_content(**_kwargs):
+        raise _PrecondError(raw_message)
+
+    fake = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(embed_content=embed_content)))
+    client = GeminiClient(api_key="secret-should-not-appear", embedding_model="emb", chat_model="chat", client=fake)
+    with pytest.raises(AIServiceError) as raised:
+        await client.embed_query("q")
+    assert raised.value.reason == expected_reason
+    assert "secret-should-not-appear" not in str(raised.value)

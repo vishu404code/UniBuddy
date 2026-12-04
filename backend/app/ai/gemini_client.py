@@ -8,6 +8,7 @@ use RETRIEVAL_QUERY, which is how Gemini's retrieval embeddings are meant to be 
 import asyncio
 import logging
 import random
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -44,10 +45,42 @@ class AIServiceError(Exception):
         self.reason = reason
 
 
+def _sanitize_error_text(message: Any) -> str | None:
+    """Redacts keys, tokens, emails, and URLs from an SDK error message before logging or returning."""
+    raw = " ".join(str(message or "").split())
+    if not raw:
+        return None
+    cleaned = re.sub(r"AIza[0-9A-Za-z_-]+", "<redacted>", raw)
+    cleaned = re.sub(r"(?i)(key|token|secret|password)=[^\s&]+", r"\1=<redacted>", cleaned)
+    cleaned = re.sub(r"(?i)bearer\s+\S+", "Bearer <redacted>", cleaned)
+    cleaned = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "<email>", cleaned)
+    cleaned = re.sub(r"[A-Za-z0-9_-]{24,}", "<redacted>", cleaned)
+    return cleaned[:60] or None
+
+
+def _classify_message(message: Any) -> str | None:
+    """Maps known Gemini API error messages to short, secret-free diagnostic labels, falling back to a
+    sanitized snippet so unexpected FAILED_PRECONDITION reasons remain diagnosable."""
+    text = str(message or "").lower()
+    if not text:
+        return None
+    if "free tier" in text or "billing" in text:
+        return "BILLING_OR_FREE_TIER"
+    if "location is not supported" in text or "country" in text:
+        return "LOCATION_UNSUPPORTED"
+    if "api key" in text and ("invalid" in text or "expired" in text or "not valid" in text):
+        return "API_KEY_INVALID"
+    if "quota" in text or "rate limit" in text:
+        return "QUOTA_EXCEEDED"
+    if "not found" in text or "not supported for" in text:
+        return "MODEL_UNAVAILABLE"
+    return _sanitize_error_text(message)
+
+
 def _reason(exc: Exception) -> str | None:
-    """Gemini's error status word (for example INVALID_ARGUMENT or PERMISSION_DENIED) and, when present, the
-    machine-readable reason (for example API_KEY_INVALID). These name the problem without echoing the key or
-    the request text."""
+    """Gemini's error status word (for example INVALID_ARGUMENT or FAILED_PRECONDITION) and, when present, a
+    safe machine-readable sub-reason (for example API_KEY_INVALID or LOCATION_UNSUPPORTED). Never echoes the key
+    or request text."""
     status = getattr(exc, "status", None)
     detail = None
     details = getattr(exc, "details", None)
@@ -58,6 +91,9 @@ def _reason(exc: Exception) -> str | None:
                 break
     except AttributeError:
         pass
+    if not detail:
+        msg = getattr(exc, "message", None) or (details or {}).get("error", {}).get("message") if isinstance(details, dict) else getattr(exc, "message", None)
+        detail = _classify_message(msg)
     parts = [str(p) for p in (status, detail) if p]
     return "/".join(parts)[:80] or None
 

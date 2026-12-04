@@ -2905,7 +2905,8 @@ async function loadViewData(view=S.view){
   }
   if(S.bell&&S.role!=='management')tasks.push(apiCall('/notifications?limit=20').then(r=>{if(r.ok)S.notifs=pageItems(r).map(n=>({id:n.id,t:n.text||'Update',u:!n.is_read,tk:n.ticket_id}))}));
   await Promise.allSettled(tasks);(S.tickets||[]).forEach(t=>{if(t)t.dept=deptLabel(t)});
-  if(S.role==='student'&&!S.restoredChat){S.restoredChat=true;if(S.hist.length&&!S.chat.length&&!S.conversationId)await openConversation(S.hist[0].id,false)}
+  // Always start the Student Portal on a fresh New Chat; previous conversations stay available in Recent Chats.
+  if(S.role==='student')S.restoredChat=true;
   S.loading=false;R();
   watchOpenTicket();
 }
@@ -6539,7 +6540,7 @@ document.addEventListener('click',async e=>{
   else if(a=='view'){if(S.view!=v)S.fx='view';S.view=v;S.bell=false;S.spBellOpen=false;S.spUserOpen=false;S.nav=false;R();loadViewData(v)}
   else if(a=='navo'){S.nav=true;R()}else if(a=='navx'){S.nav=false;R()}
   else if(a=='new')newChat();
-  else if(a=='hist'){const h=S.hist[+v];if(h&&h.id!==S.conversationId){S.conversationId=h.id;openConversation(h.id)}}
+  else if(a=='hist'){const h=S.hist[+v];if(h&&h.id!==S.conversationId)openConversation(h.id)}
   else if(a=='del-hist'){
     e.stopPropagation();
     const id=el.dataset.v;
@@ -6549,8 +6550,7 @@ document.addEventListener('click',async e=>{
       if(window.__chatCache)window.__chatCache.delete(id);
       const wasActive=(S.conversationId===id);
       if(wasActive){
-        if(S.hist.length)openConversation(S.hist[0].id);
-        else newChat();
+        newChat();
       }else{
         R();
       }
