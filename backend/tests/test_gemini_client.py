@@ -193,3 +193,27 @@ async def test_googles_own_message_is_logged_with_keys_removed(caplog):
     assert "Google says: User location is not supported for the API use." in logged
     assert leaked not in logged and leaked not in str(info.value)
     assert info.value.reason == "FAILED_PRECONDITION/LOCATION_UNSUPPORTED"
+
+
+
+@pytest.mark.asyncio
+async def test_an_empty_answer_logs_its_finish_reason_without_any_text(caplog):
+    class RecitationModels(FakeModels):
+        async def generate_content(self, *, model, contents, config):
+            self.generate_calls.append({"model": model})
+            return SimpleNamespace(text=None, candidates=[SimpleNamespace(finish_reason=SimpleNamespace(name="RECITATION"))],
+                                   usage_metadata=SimpleNamespace(prompt_token_count=1316, candidates_token_count=40))
+
+    with caplog.at_level("WARNING", logger="unibuddy.gemini"):
+        text, usage = await _client(RecitationModels()).complete_with_usage("system", "secret question text")
+
+    assert text == "" and usage.output_tokens == 40
+    assert "finished with RECITATION (text empty, output tokens 40)" in caplog.text
+    assert "secret question text" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_normal_answer_logs_nothing(caplog):
+    with caplog.at_level("WARNING", logger="unibuddy.gemini"):
+        await _client(FakeModels(reply="PONG")).complete("s", "u")
+    assert "finished with" not in caplog.text

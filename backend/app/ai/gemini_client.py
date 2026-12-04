@@ -207,7 +207,15 @@ class GeminiClient:
             input_tokens=_count(getattr(meta, "prompt_token_count", None)),
             output_tokens=_count(getattr(meta, "candidates_token_count", None)),
         )
-        return (response.text or "").strip(), usage
+        text = (response.text or "").strip()
+        candidates = getattr(response, "candidates", None) or []
+        finish = getattr(candidates[0], "finish_reason", None) if candidates else None
+        finish_name = str(getattr(finish, "name", finish) or "")
+        if not text or (finish_name and finish_name not in ("STOP", "FINISH_REASON_UNSPECIFIED")):
+            # Metadata only (never the text): explains an empty or cut-off answer, for example RECITATION.
+            logger.warning("Gemini answer finished with %s (text %s, output tokens %s)", finish_name or "no reason",
+                           "empty" if not text else "present", usage.output_tokens)
+        return text, usage
 
     async def complete(self, system: str, user: str) -> str:
         text, _ = await self.complete_with_usage(system, user)

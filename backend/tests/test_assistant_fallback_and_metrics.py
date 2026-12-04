@@ -357,3 +357,17 @@ def test_quoted_answer_trims_long_passages_shares_a_citation_per_page_and_caps_a
     assert lines[3] == '- "Third." [2]'
     assert [(c.title, c.page) for c in answer.citations] == [("Policy", 1), ("Policy", 2)]
     assert quoted_answer([]).abstained is True
+
+
+
+@pytest.mark.asyncio
+async def test_an_empty_model_reply_is_recorded_as_quoted_in_the_question_event():
+    sb = FakeDataClient()
+    add_ready_document(sb)
+    sb.rpc_rows = [dict(_chunk(), similarity=0.8)]
+
+    result = await _ask(sb, _UsageAI(reply=""))
+
+    assert result.answer.quoted is True and LEAVE_TEXT in result.answer.text
+    [event] = sb.tables["assistant_question_events"]
+    assert event["outcome"] == "answered" and event["error_code"] == "quoted: model reply not usable"

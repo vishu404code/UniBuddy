@@ -1,7 +1,10 @@
+import logging
 import re
 from dataclasses import dataclass
 from typing import Any, Protocol
 from uuid import UUID
+
+logger = logging.getLogger("unibuddy.rag")
 
 ABSTAIN_MESSAGE = (
     "I couldn't find this in the approved university documents, so I can't answer it reliably. "
@@ -51,6 +54,8 @@ class Answer:
     text: str
     citations: list[Citation]
     abstained: bool
+    # True when the reply quotes source passages instead of a model-written answer.
+    quoted: bool = False
 
 
 def _as_uuid(value: Any) -> UUID:
@@ -117,6 +122,10 @@ QUOTED_INTRO = (
     "The AI answer is not available right now, so these are excerpts from official university sources "
     "that match your question:"
 )
+# Used when the model replied but its reply could not be shown (empty, or no sentence passed the citation check).
+MATCHED_INTRO = "These excerpts from official university sources match your question:"
+# A passage is quoted only when at least this share of the question's topical words appear in it.
+QUOTE_MIN_COVERAGE = 0.5
 QUOTED_PASSAGES = 3
 QUOTED_PASSAGE_CHARS = 450
 
@@ -128,12 +137,12 @@ def _excerpt(text: str, limit: int = QUOTED_PASSAGE_CHARS) -> str:
     return text[:limit].rsplit(" ", 1)[0] + " …"
 
 
-def quoted_answer(evidence: list[Evidence]) -> Answer:
+def quoted_answer(evidence: list[Evidence], intro: str = QUOTED_INTRO) -> Answer:
     if not evidence:
         return abstain()
     position: dict[tuple[UUID, int | None], int] = {}
     citations: list[Citation] = []
-    lines = [QUOTED_INTRO]
+    lines = [intro]
     for source in evidence[:QUOTED_PASSAGES]:
         key = (source.document_id, source.page_number)
         if key not in position:
@@ -141,7 +150,13 @@ def quoted_answer(evidence: list[Evidence]) -> Answer:
                                       kind=source.kind))
             position[key] = len(citations)
         lines.append(f'- "{_excerpt(source.content)}" [{position[key]}]')
-    return Answer(text="\n".join(lines), citations=citations, abstained=False)
+    return Answer(text="\n".join(lines), citations=citations, abstained=False, quoted=True)
+
+
+def _quoted_if_relevant(question: str, evidence: list[Evidence]) -> Answer:
+    """Quote only passages clearly about the question (by its own words); otherwise keep the honest abstain."""
+    relevant = [e for e in evidence if word_coverage(question, f"{e.title} {e.content}") >= QUOTE_MIN_COVERAGE]
+    return quoted_answer(relevant, intro=MATCHED_INTRO) if relevant else abstain()
 
 
 async def answer_question(question: str, evidence: list[Evidence], generator: TextGenerator) -> Answer:
@@ -149,26 +164,37 @@ async def answer_question(question: str, evidence: list[Evidence], generator: Te
         return abstain()
 
     raw = (await generator.complete(SYSTEM_PROMPT, build_user_prompt(question, evidence))).strip()
-    if not raw or INSUFFICIENT_MARKER in raw:
-        return abstain()
+    if INSUFFICIENT_MARKER in raw:
+        return abstain()  # the model judged that the sources do not answer the question
+    if not raw:
+        # For example Gemini's finish reason RECITATION: it stops when it would repeat the source too closely.
+        logger.warning("answer model returned no text; quoting matching passages if any")
+        return _quoted_if_relevant(question, evidence)
 
     # Each sentence is checked on its own. A claim that cites no retrieved source, or that its cited sources do
     # not support, is dropped. Only the claims that survive are shown, and only their citations are returned.
     kept: list[str] = []
     cited_all: set[int] = set()
-    for bullet, unit in _split_units(raw):
+    units = _split_units(raw)
+    uncited = unsupported = 0
+    for bullet, unit in units:
         cited = _cited_numbers(unit, len(evidence))
         if not cited:
             if len(_content_words(unit)) >= MIN_CLAIM_WORDS:
+                uncited += 1
                 continue  # an uncited claim: never shown
             kept.append(("- " if bullet else "") + unit)  # a short phrase such as an intro line
             continue
         if not _supported(unit, cited, evidence):
+            unsupported += 1
             continue  # cited, but the cited sources do not say it
         cited_all.update(cited)
         kept.append(("- " if bullet else "") + unit)
 
     if not cited_all:
+        # Counts only, never the text. Uncited or unsupported claims may be invented, so the honest abstain stays.
+        logger.warning("no answer sentence passed the citation check: sentences=%d uncited=%d unsupported=%d",
+                       len(units), uncited, unsupported)
         return abstain()
 
     # The listed citations are de-duplicated by (document, page), so a marker written against the source list can
@@ -228,9 +254,17 @@ def _split_units(text: str) -> list[tuple[bool, str]]:
             continue
         bullet = stripped.startswith(("- ", "* ", "• "))
         body = stripped[2:].strip() if bullet else stripped
+        sentences: list[str] = []
         for sentence in re.split(r"(?<=[.!?])\s+", body):
-            if sentence.strip():
-                units.append((bullet, sentence.strip()))
+            sentence = sentence.strip()
+            if not sentence:
+                continue
+            # "... six months. [1]" puts the citation after the full stop; it belongs to the sentence before it.
+            if sentences and not CITATION_PATTERN.sub("", sentence).strip(" .;,"):
+                sentences[-1] = f"{sentences[-1]} {sentence}"
+            else:
+                sentences.append(sentence)
+        units.extend((bullet, sentence) for sentence in sentences)
     return units
 
 

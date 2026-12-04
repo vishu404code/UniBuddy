@@ -323,6 +323,8 @@ async def _answer(
         logger.warning("Answer model failed; quoting %d matching passages instead: %s", len(evidence), exc)
         meta["error_code"] = f"quoted after {_error_code(exc)}"[:80]
         answer = quoted_answer(evidence)
+    if answer.quoted and "error_code" not in meta:
+        meta["error_code"] = "quoted: model reply not usable"
     meta.update(outcome="refused" if answer.abstained else "answered", citation_count=len(answer.citations))
     # Counts and durations only, never the question or the answer.
     logger.info(

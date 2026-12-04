@@ -151,3 +151,57 @@ async def test_a_long_uncited_claim_is_never_shown():
     assert answer.abstained is False
     assert "library" not in answer.text
     assert [(c.title, c.page) for c in answer.citations] == [("Fee Policy", 3)]
+
+
+
+def _leave_evidence():
+    from app.ai.rag import Evidence
+
+    doc = uuid4()
+    return doc, [
+        Evidence(chunk_id=uuid4(), document_id=doc, title="Leave of absence policy", page_number=4,
+                 content="Length: A Leave of Absence is granted for one academic term (semester) at a time, "
+                         "not exceeding six months.", similarity=0.8),
+        Evidence(chunk_id=uuid4(), document_id=doc, title="Library rules", page_number=1,
+                 content="Books are issued for fourteen days.", similarity=0.4),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_empty_model_reply_quotes_only_the_passages_about_the_question():
+    """Gemini can stop with no text (finish reason RECITATION) when the answer would repeat a source closely."""
+    from app.ai.rag import MATCHED_INTRO
+
+    doc, evidence = _leave_evidence()
+    answer = await answer_question("How long can a leave of absence be granted for?", evidence, FakeAI(reply=""))
+
+    assert answer.abstained is False and answer.quoted is True
+    assert answer.text.startswith(MATCHED_INTRO)
+    assert "not exceeding six months." in answer.text and "fourteen days" not in answer.text
+    assert [(c.document_id, c.page) for c in answer.citations] == [(doc, 4)]
+
+
+@pytest.mark.asyncio
+async def test_an_empty_model_reply_with_no_passage_about_the_question_still_abstains():
+    _, evidence = _leave_evidence()
+    answer = await answer_question("What is the hostel wifi password?", evidence, FakeAI(reply=""))
+    assert answer.abstained is True and answer.text == ABSTAIN_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_insufficient_evidence_still_abstains_even_when_passages_match():
+    _, evidence = _leave_evidence()
+    answer = await answer_question("How long can a leave of absence be granted for?", evidence,
+                                   FakeAI(reply=INSUFFICIENT_MARKER))
+    assert answer.abstained is True and answer.quoted is False
+
+
+@pytest.mark.asyncio
+async def test_a_citation_written_after_the_full_stop_stays_with_its_sentence():
+    doc, evidence = _leave_evidence()
+    reply = "A Leave of Absence is granted for one academic term at a time, not exceeding six months. [1]"
+    answer = await answer_question("How long can a leave of absence be granted for?", evidence, FakeAI(reply=reply))
+
+    assert answer.abstained is False and answer.quoted is False
+    assert answer.text == "A Leave of Absence is granted for one academic term at a time, not exceeding six months. [1]"
+    assert [(c.document_id, c.page) for c in answer.citations] == [(doc, 4)]
