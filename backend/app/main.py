@@ -82,7 +82,13 @@ if settings.dev_login_enabled and settings.app_env != "development":
     # The local test sign-in must never be reachable on a hosted backend.
     raise RuntimeError("DEV_LOGIN_ENABLED is only allowed when APP_ENV=development")
 
-app = FastAPI(title=settings.app_name, lifespan=lifespan)
+app = FastAPI(
+    title=settings.app_name,
+    lifespan=lifespan,
+    # UniBuddy uses its own request timing/stats and does not configure OpenTelemetry exporters.
+    # Disabling FastAPI's native OTel wrapper also prevents opentelemetry-api _logs.get_logger mismatches.
+    telemetry={"tracing": False, "metrics": False, "logs": False, "operation_spans": False},
+)
 
 
 @app.middleware("http")
@@ -174,6 +180,11 @@ async def data_error_handler(_request: Request, exc: DataServiceError):
 async def ai_error_handler(_request: Request, exc: AIServiceError):
     logger.error("AI request failed: %s", exc)
     return JSONResponse(status_code=502, content={"detail": "AI service request failed"})
+
+
+@app.get("/")
+def root_health_check():
+    return {"status": "ok", "app": settings.app_name}
 
 
 @app.get(f"{settings.api_v1_prefix}/health")
