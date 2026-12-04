@@ -2359,6 +2359,35 @@ table{min-width:620px}.card .tw{padding-bottom:6px}tr.rw{cursor:pointer;transiti
 .sp-app .b .bub{background:var(--bg-card);border:1px solid var(--bd);border-bottom-left-radius:6px;color:var(--tx)}
 .sp-app .src{display:inline-flex;gap:5px;align-items:center;font-size:12px;font-weight:600;background:var(--ice);color:var(--act);padding:4px 9px;border-radius:99px;margin:8px 6px 0 0;text-decoration:none;border:1px solid rgba(95,143,98,0.25)}
 .sp-app .rq{display:block;margin-top:8px;background:none;border:0;color:var(--act);font-weight:600;font-size:13px;padding:0;cursor:pointer}
+.sp-app .rq.inl{display:inline;margin:0;text-decoration:underline}
+.mg-sec{margin-bottom:28px}
+.mg-title{font-size:15px;font-weight:700;color:var(--dk);text-transform:uppercase;letter-spacing:.5px;margin:0 0 14px}
+.mg-h{margin:0 0 12px;font-size:16px}
+.mg-note{font-size:13px;margin:10px 0 0;line-height:1.5}
+.mg-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.mg-kpi{background:var(--card,#fff);border:1px solid var(--bd,#dfe7da);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;min-height:96px}
+.mg-kpi b{font-family:Fraunces,Georgia,serif;font-weight:500;font-size:28px;line-height:1.1;color:var(--navy);font-variant-numeric:tabular-nums}
+.mg-kpi span{font-size:13px;font-weight:600;color:var(--dk)}
+.mg-kpi small{font-size:12px;color:var(--slate,#5F6F62);line-height:1.35}
+.mg-kpi.warn{border-color:#d9a35f;background:#fff8ef}.mg-kpi.warn b{color:#8a4b12}
+.mg-kpi.skel b,.mg-kpi.skel span{border-radius:6px;background:linear-gradient(90deg,#eef2ec 0%,#f7f9f6 50%,#eef2ec 100%);background-size:200% 100%;animation:mgsk 1.2s linear infinite;color:transparent}
+.mg-kpi.skel b{width:60%;height:28px}.mg-kpi.skel span{width:80%;height:13px}
+@keyframes mgsk{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.mg-kpi.skel b,.mg-kpi.skel span{animation:none}}
+.mg-bars{height:150px;display:flex;align-items:flex-end;gap:2px;border-bottom:1px solid #C5D3C0}
+.mg-bar{flex:1;height:100%;display:flex;flex-direction:column-reverse;cursor:default}
+.mg-bar i{display:block;width:100%;background:var(--navy);min-height:2px}.mg-bar i:last-child{border-radius:3px 3px 0 0}
+.mg-bar i.b{background:#c2683b}.mg-bar i.z{height:2px;background:#E8F0E5}
+.mg-axis{display:flex;justify-content:space-between;font-size:11px;color:var(--slate,#5F6F62);margin-top:6px}
+.mg-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:8px;align-items:center}
+.mg-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--navy);margin-right:5px;vertical-align:-1px}.mg-legend i.b{background:#c2683b}
+.mg-empty{height:150px;display:flex;flex-direction:column;justify-content:center;align-items:center;border:1px dashed #C5D3C0;border-radius:10px}.mg-empty b{font-size:26px;color:var(--navy)}.mg-empty span{font-size:13px;color:var(--slate)}
+.sp-app .rq-choice{margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--ice);border:1px solid rgba(95,143,98,0.25)}
+.sp-app .rq-choice p{margin:0 0 10px;font-size:13.5px;line-height:1.5}
+.sp-app .rq-btns{display:flex;gap:8px;flex-wrap:wrap}
+.sp-app .rq-done{margin:10px 0 0;font-size:13px;color:var(--act);display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.ann-modal{max-width:640px;width:min(640px,calc(100vw - 32px));max-height:min(86vh,760px);display:flex;flex-direction:column}
+.ann-modal .ann-body{white-space:pre-wrap;line-height:1.65;overflow-y:auto;overscroll-behavior:contain;padding-right:4px;min-height:0;flex:1 1 auto;overflow-wrap:anywhere}
 .sp-app .ty{display:flex;gap:4px;padding:6px 2px}
 .sp-app .ty s{width:7px;height:7px;border-radius:50%;background:var(--ac);opacity:.35;animation:t 1s infinite}
 .sp-app .ty s:nth-child(2){animation-delay:.15s}
@@ -2858,15 +2887,21 @@ async function loadViewData(view=S.view){
     const existingUuids = new Set(fetched.map(d => d.uuid));
     const merged = [...fetched, ...DEMO_DOCUMENTS.filter(d => !existingUuids.has(d.uuid))];
     S.docs = merged;
-    if(r.ok) S.docTotal = merged.length;
+    if(r.ok) S.docTotal = r.data?.total ?? merged.length;
   }));
   if((view==='ann'||view==='x')&&S.role!=='management')tasks.push(apiCall(['faculty','authority'].includes(S.role)?'/announcements?'+listQuery('ann'):'/announcements?limit=20').then(r=>{if(r.ok)S.annTotal=r.data?.total??null;if(r.ok)S.announcements=pageItems(r).map(a=>({...a,c:a.category||'Notice',t:a.title,b:a.body,d:new Date(a.created_at).toLocaleDateString(),tone:'blue',big:a.is_important,imp:a.is_important}))}));
   if(['student','faculty','authority'].includes(S.role)&&!S.departments.length)tasks.push(apiCall('/departments').then(r=>{if(r.ok)S.departments=Array.isArray(r.data)?r.data:[]}));
-  if(['faculty','authority'].includes(S.role)&&['publish','courses','docs','ann','x'].includes(view)){tasks.push(apiCall(S.role==='authority'?'/courses?include_inactive=true':'/courses').then(r=>{if(r.ok)S.courses=Array.isArray(r.data)?r.data:[]}));tasks.push(apiCall(S.role==='authority'?'/filter-options?include_inactive=true':'/filter-options').then(r=>{if(r.ok)S.options=Array.isArray(r.data)?r.data:[]}))}
+  // Courses and filter options change rarely: loaded once per signed-in person and role. The Courses and Options
+  // screens reload them after every change (reloadCourses, reloadOptions), so edits still show at once.
+  const refKey=S.user.id+'|'+S.role;
+  if(['faculty','authority'].includes(S.role)&&['publish','courses','docs','ann','x'].includes(view)&&(S.refKey!==refKey||view==='courses'||view==='x')){tasks.push(apiCall(S.role==='authority'?'/courses?include_inactive=true':'/courses').then(r=>{if(r.ok){S.courses=Array.isArray(r.data)?r.data:[];S.refKey=refKey}}));tasks.push(apiCall(S.role==='authority'?'/filter-options?include_inactive=true':'/filter-options').then(r=>{if(r.ok)S.options=Array.isArray(r.data)?r.data:[]}))}
   if(view==='fdash'||(view==='x'&&S.role!=='management'))tasks.push(apiCall(S.role==='management'?'/management/stats':'/dashboard/staff').then(r=>{if(r.ok)S.dashboard=r.data}));
   if(view==='x'&&S.role==='management'){
-    tasks.push(apiCall('/management/overview').then(r=>{if(r.ok){S.mgmtOverview=r.data;S.mgmtOverviewError=null}else S.mgmtOverviewError=typeof r.error==='string'?r.error:'request failed'}));
-    tasks.push(apiCall('/management/analytics').then(r=>{if(r.ok)S.analytics=r.data}));
+    const errs=[];const why=r=>typeof r.error==='string'?r.error:'request failed';
+    tasks.push(Promise.all([
+      apiCall('/management/analytics').then(r=>{if(r.ok)S.analytics=r.data;else errs.push('activity: '+why(r))}),
+      apiCall('/management/operations?days=30').then(r=>{if(r.ok){S.mgmtOps=r.data;S.mgmtOpsError=null}else{S.mgmtOpsError=why(r);errs.push('operations: '+why(r))}})
+    ]).then(()=>{S.mgmtError=errs.join('; ')||null}));
   }
   if(S.bell&&S.role!=='management')tasks.push(apiCall('/notifications?limit=20').then(r=>{if(r.ok)S.notifs=pageItems(r).map(n=>({id:n.id,t:n.text||'Update',u:!n.is_read,tk:n.ticket_id}))}));
   await Promise.allSettled(tasks);(S.tickets||[]).forEach(t=>{if(t)t.dept=deptLabel(t)});
@@ -5202,10 +5237,23 @@ function studentChat() {
       const editBtn = !S.asking ? `<button class="mact" data-a="edit-msg" data-v="${ci}" aria-label="Edit question" title="Edit">${spIc('edit', 13)}<span>Edit</span></button>` : '';
       return `<div class="msg u"><div class="bub">${esc(x.t)}</div><div class="macts">${copyBtn}${editBtn}</div></div>`;
     }
-    const citations = (x.citations || []).map(s => s.document_id
+    const citations = (x.citations || []).map(s => (s.kind === 'announcement' || s.announcement_id)
+      ? `<button class="src" data-a="sp-ann-cite" data-v="${esc(s.announcement_id || s.document_id)}">${spIc('bell', 14)}Announcement: ${esc(s.title || 'Announcement')}</button>`
+      : s.document_id
       ? `<button class="src" data-a="view-pdf" data-v="${esc(s.document_id)}">${spIc('file', 14)}${esc(s.title || 'Document')}${s.page ? ` · p. ${s.page}` : ''}</button>`
       : `<a class="src" href="#documents" data-a="view" data-v="docs">${spIc('file', 14)}${esc(s.title || 'Document')}${s.page ? ` · p. ${s.page}` : ''}</a>`).join('');
-    const rqBtn = `<button class="rq" data-a="rq-dialog" data-v="${i}">Not what you needed? Raise as a query →</button>`;
+    // No ticket is ever created on its own. A refused or failed answer explains why and lets the student choose.
+    const noAnswer = x.k === 'nf' || x.k === 'err';
+    const rqBtn = x.fw
+      ? `<p class="rq-done">${spIc('check', 13)} Sent to faculty as ${esc(x.fw)}</p>`
+      : noAnswer
+      ? (x.rqNo
+        ? `<p class="rq-done">No query was sent. You can still <button class="rq inl" data-a="rq-dialog" data-v="${ci}">send it to faculty</button>.</p>`
+        : `<div class="rq-choice" role="group" aria-label="Send this question to faculty?">
+            <p>${x.k === 'err' ? 'UniBuddy could not check the documents and announcements just now.' : 'UniBuddy did not find a reliable answer in the documents and announcements you can see.'} Faculty can answer it instead — would you like to send it to them?</p>
+            <div class="rq-btns"><button class="btn p sm" data-a="rq-dialog" data-v="${ci}">Generate a faculty query</button><button class="btn o sm" data-a="rq-no" data-v="${ci}">Do not generate a query</button></div>
+          </div>`)
+      : `<button class="rq" data-a="rq-dialog" data-v="${ci}">Not what you needed? Raise as a query →</button>`;
     return `<div class="msg b">
       <span class="lg"><img src="logo.png" alt="UniBuddy" onerror="this.onerror=null;this.src=LOGO"></span>
       <div class="bub">
@@ -5309,14 +5357,12 @@ function studentAnn() {
   };
 
   const filtered = annList.filter(matches);
-  const openState = S.spAnnOpen || {};
 
   const feedHtml = filtered.length ? `<div class="feed">
     ${filtered.map(a => {
       const id = a.id || a.uuid || a.t;
       const un = !rd.includes(id);
       const isImp = a.imp || a.is_important;
-      const isO = !!openState[id];
       const body = a.b || a.body || '';
       const sh = body.length > 140 ? body.slice(0, 140) + '…' : body;
       return `<article class="card an ${isImp ? 'imp' : ''} ${un ? 'un' : ''}">
@@ -5330,8 +5376,8 @@ function studentAnn() {
           </span>
         </div>
         <small class="mu">${esc(a.d || new Date(a.created_at || Date.now()).toLocaleDateString())}${a.by ? ' · ' + esc(a.by) : ''}</small>
-        <p style="white-space:pre-wrap;margin-top:8px">${esc(isO ? body : sh)}</p>
-        <button class="lnk" data-a="sp-ann-ex" data-v="${esc(id)}">${isO ? 'Show less' : 'Read more'}</button>
+        <p style="white-space:pre-wrap;margin-top:8px">${esc(sh)}</p>
+        <button class="lnk" data-a="sp-ann-open" data-v="${esc(id)}" aria-haspopup="dialog">Read more</button>
       </article>`;
     }).join('')}
   </div>` : `<p class="emp">${annList.length ? 'No announcements match this filter.' : 'No official announcements available.'}</p>`;
@@ -5979,182 +6025,123 @@ function placeholder(){
   </div>`;
 }
 
-// Management figures come only from GET /management/overview: database aggregates, no names or emails.
-// There is no stand-in data: when the request fails, the page says so instead of showing invented numbers.
-function getManagementMetrics(){
-  return S.mgmtOverview || null;
-}
-
-// Management Statistics Portal: Five University-Wide Categories + 4 Platform Activity & Analytical Sections
+// Management Stats: the 7 main figures, then how UniBuddy itself is working (AI, search, requests, availability),
+// then daily trends. Every number is an aggregate from the backend: no names, emails, question text or chats.
+// A figure that is not recorded is shown as "—" with the reason, never as an invented or zero value.
 function mgmtView(){
   const a = S.analytics || {};
   const t = a.ticket_totals || {};
   const g = a.gemini || {};
-  const data = getManagementMetrics() || {};
-  const loaded = !!S.mgmtOverview;
+  const opsRes = S.mgmtOps || null;
+  const ops = opsRes?.recorded ? (opsRes.metrics || {}) : null;
+  const days = ops?.days || 30;
+  const first = !S.analytics && !opsRes;
 
-  const pct = x => x == null ? '—' : `${Math.round(x * 100)}%`;
+  const pct = x => x == null || !isFinite(x) ? '—' : `${Math.round(x * 1000) / 10}%`;
   const hrs = x => x == null ? '—' : `${x} h`;
-
-  // SECTION 1: Five University-wide categories from real database counts
-  const ov = data.tickets || {};
-  const num = x => loaded && x != null ? x : '—';
-  // A small table of counts by category, sorted by size. Labels are categories (course, section, department), never people.
-  const breakdown = (title, obj) => {
-    const rows = Object.entries(obj || {}).filter(([, n]) => n > 0).sort((x, y) => y[1] - x[1]);
-    const max = Math.max(1, ...rows.map(r => r[1]));
-    return `<div class="mg-bd"><h4>${esc(title)}</h4>${rows.length ? rows.map(([k, n]) => `<div class="mg-row"><span>${esc(k)}</span><i style="--w:${Math.round(n / max * 100)}%"></i><b>${n}</b></div>`).join('') : '<p class="mut" style="margin:0;font-size:13px">No data yet.</p>'}</div>`;
-  };
-  const sb = data.students?.breakdown || {};
-
-  // SECTION 2: Platform Activity Summary
-  const questionsAsked = a.questions_total ?? 0;
-  const totalTickets = t.total_tickets ?? ov.total ?? '—';
-  const resolvedTickets = t.resolved_tickets ?? ov.by_status?.resolved ?? '—';
-  const resolutionRate = pct(t.resolution_rate ?? ov.resolution_rate);
-  const avgFirstResponse = hrs(t.avg_first_response_hours ?? ov.avg_first_response_hours);
-
-  // SECTION 3: Daily Activity Charts (30 days, UTC)
+  const ms = x => x == null ? '—' : x >= 1000 ? `${(x / 1000).toFixed(1)} s` : `${Math.round(x)} ms`;
+  const n = x => x == null ? '—' : Number(x).toLocaleString();
+  const ratio = (part, whole) => whole ? part / whole : null;
   const dayText = s => new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-  const bars = (rows, what) => {
-    const n = rows.length;
-    const total = rows.reduce((s, r) => s + (r.count || 0), 0);
-    const range = n ? `Last ${n} days: ${dayText(rows[0].day)} to ${dayText(rows[n - 1].day)} ${new Date(rows[n - 1].day + 'T00:00:00Z').getUTCFullYear()} (UTC)` : 'Last 30 days (UTC)';
-    if (!n || !total) {
-      return `<p class="mut" style="font-size:13px;margin:0 0 10px">${range}</p>
-        <div style="height:150px;display:flex;flex-direction:column;justify-content:center;align-items:center;border:1px dashed #C5D3C0;border-radius:10px">
-          <b style="font-size:26px;color:var(--navy)">0</b>
-          <span class="mut" style="font-size:13px">${what} in this period</span>
+
+  // Gemini, all operations together (answers, question embeddings, document embeddings, summaries).
+  const gem = Object.values(ops?.gemini || {});
+  const sum = k => gem.reduce((s, o) => s + (Number(o[k]) || 0), 0);
+  const gCalls = sum('calls'), gOk = sum('success'), gFail = sum('failure');
+  const gTokIn = gem.some(o => o.input_tokens != null) ? sum('input_tokens') : null;
+  const gTokOut = gem.some(o => o.output_tokens != null) ? sum('output_tokens') : null;
+  const answerOp = ops?.gemini?.answer || {};
+  // Before the operations metrics exist, tokens come from the older answer-only record.
+  const tokIn = ops ? gTokIn : g.input_tokens ?? null;
+  const tokOut = ops ? gTokOut : g.output_tokens ?? null;
+  const tokNote = ops ? `Successful Gemini calls, last ${days} days` : g.rows_recorded ? 'Answer calls since recording began' : 'Not recorded yet';
+
+  const q = ops?.questions || {};
+  const api = ops?.api || {};
+  const retrievalRate = ratio(q.retrieval_with_evidence, q.retrieval_attempts);
+  const apiErrRate = ratio(api.errors_5xx, api.requests);
+  const availability = api.hours_with_traffic ? 1 - (api.hours_with_server_errors || 0) / api.hours_with_traffic : null;
+  const up = opsRes?.backend?.uptime_seconds;
+  const upText = up == null ? '—' : up >= 86400 ? `${Math.floor(up / 86400)} d ${Math.floor(up % 86400 / 3600)} h` : up >= 3600 ? `${Math.floor(up / 3600)} h ${Math.floor(up % 3600 / 60)} min` : `${Math.floor(up / 60)} min`;
+
+  const card = (value, label, note, tone = '') => `<div class="mg-kpi ${tone}"><b>${value}</b><span>${esc(label)}</span>${note ? `<small>${esc(note)}</small>` : ''}</div>`;
+  const skel = k => Array.from({ length: k }, () => '<div class="mg-kpi skel" aria-hidden="true"><b>&nbsp;</b><span>&nbsp;</span></div>').join('');
+
+  const kpis = first ? skel(7) : [
+    card(n(a.questions_total), 'Questions asked', 'All time'),
+    card(n(t.resolved_tickets), 'Tickets resolved', t.total_tickets != null ? `of ${n(t.total_tickets)} tickets` : ''),
+    card(pct(t.resolution_rate), 'Resolution rate', 'Resolved ÷ all tickets'),
+    card(hrs(t.avg_first_response_hours), 'Avg first response', 'Ticket created → first faculty reply'),
+    card(ops ? pct(ratio(gOk, gCalls)) : '—', 'Gemini performance', ops ? (gCalls ? `${n(gOk)} of ${n(gCalls)} calls succeeded · answers avg ${ms(answerOp.avg_latency_ms)}` : `No Gemini calls in the last ${days} days`) : 'Not recorded yet', ops && gCalls && gFail / gCalls > 0.05 ? 'warn' : ''),
+    card(n(tokIn), 'Input tokens', tokNote),
+    card(n(tokOut), 'Output tokens', tokNote),
+  ].join('');
+
+  // Bars for one or two daily series. Values are drawn to scale from 0; the second series stacks on the first.
+  const trend = (rows, keyA, labelA, keyB, labelB) => {
+    const total = rows.reduce((s, r) => s + (r[keyA] || 0) + (keyB ? r[keyB] || 0 : 0), 0);
+    if (!rows.length || !total) return `<div class="mg-empty"><b>0</b><span>${esc(labelA.toLowerCase())} in this period</span></div>`;
+    const max = Math.max(1, ...rows.map(r => (r[keyA] || 0) + (keyB ? r[keyB] || 0 : 0)));
+    const nRows = rows.length;
+    return `<div class="mg-bars" role="img" aria-label="${esc(labelA)} per day, ${total} in total">
+      ${rows.map(r => {
+        const va = r[keyA] || 0, vb = keyB ? r[keyB] || 0 : 0;
+        return `<div class="mg-bar" title="${dayText(r.day)}: ${va} ${esc(labelA.toLowerCase())}${keyB ? `, ${vb} ${esc(labelB.toLowerCase())}` : ''}">
+          ${vb ? `<i class="b" style="height:${vb / max * 100}%"></i>` : ''}${va ? `<i style="height:${va / max * 100}%"></i>` : ''}${!va && !vb ? '<i class="z"></i>' : ''}
         </div>`;
-    }
-    const max = Math.max(1, ...rows.map(r => r.count || 0));
-    const peak = rows.find(r => r.count === max) || rows[0];
-    return `<p class="mut" style="font-size:13px;margin:0 0 4px">${range}</p>
-      <p class="mut" style="font-size:13px;margin:0 0 10px">${total} ${what.toLowerCase()} in total. Highest day: ${max} on ${dayText(peak.day)}.</p>
-      <div style="height:150px;display:flex;align-items:flex-end;gap:3px;border-bottom:1px solid #C5D3C0">
-        ${rows.map(r => `<div title="${dayText(r.day)}: ${r.count || 0} ${what.toLowerCase()}" style="flex:1;height:100%;display:flex;align-items:flex-end;cursor:pointer">
-          <div style="width:100%;border-radius:3px 3px 0 0;${r.count ? `height:${Math.max(4, Math.round((r.count / max) * 100))}%;background:var(--navy)` : 'height:2px;background:#E8F0E5'}"></div>
-        </div>`).join('')}
-      </div>
-      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--mut,#5F6F62);margin-top:6px">
-        <span>${dayText(rows[0].day)}</span>
-        <span>${dayText(rows[Math.floor((n - 1) / 2)].day)}</span>
-        <span>${dayText(rows[n - 1].day)}</span>
-      </div>`;
+      }).join('')}
+    </div>
+    <div class="mg-axis"><span>${dayText(rows[0].day)}</span><span>${dayText(rows[Math.floor((nRows - 1) / 2)].day)}</span><span>${dayText(rows[nRows - 1].day)}</span></div>
+    <div class="mg-legend"><span><i></i>${esc(labelA)}</span>${keyB ? `<span><i class="b"></i>${esc(labelB)}</span>` : ''}<span class="mut">Peak ${max} a day · UTC</span></div>`;
   };
+  const daily = ops?.daily || [];
+  const legacyDays = (rows, key) => rows.map(r => ({ day: r.day, [key]: r.count || 0 }));
 
-  // SECTION 4: Campus-wise table
-  const campuses = (t.campuses || a.campuses || []).map(c => `
-    <tr>
-      <td><b>${esc(c.name)}</b></td>
-      <td>${c.total_tickets}</td>
-      <td>${c.resolved_tickets}</td>
-      <td>${pct(c.resolution_rate)}</td>
-      <td>${hrs(c.avg_first_response_hours)}</td>
-    </tr>
-  `).join('');
+  const portals = Object.entries(api.by_portal || {}).sort((x, y) => (y[1].requests || 0) - (x[1].requests || 0));
+  const portalRows = portals.map(([p, v]) => `<tr><td><b>${esc(p[0].toUpperCase() + p.slice(1))}</b></td><td>${n(v.requests)}</td><td>${ms(v.avg_ms)}</td><td>${n(v.errors_4xx)}</td><td>${n(v.errors_5xx)}</td></tr>`).join('');
+  const gemRows = Object.entries(ops?.gemini || {}).map(([op, v]) => {
+    const errs = Object.entries(v.errors || {}).map(([c, k]) => `${esc(c)} ×${k}`).join(', ');
+    const label = { answer: 'Answers', query_embedding: 'Question search', document_embedding: 'Document indexing', summary: 'Chat summaries' }[op] || op;
+    return `<tr><td><b>${esc(label)}</b></td><td>${n(v.calls)}</td><td>${n(v.failure || 0)}</td><td>${ms(v.avg_latency_ms)}</td><td class="mut">${errs || 'None'}</td></tr>`;
+  }).join('');
 
-  // SECTION 5: Gemini answer usage (three existing usage metrics)
-  const geminiUsageHtml = g.rows_recorded ? `
-    <div class="strip">
-      <div class="sti"><div><b>${g.requests ?? 0}</b><span>Answer calls recorded</span></div></div>
-      <div class="sti"><div><b>${g.input_tokens ?? '—'}</b><span>Input tokens</span></div></div>
-      <div class="sti"><div><b>${g.output_tokens ?? '—'}</b><span>Output tokens</span></div></div>
-    </div>
-    <p class="mut" style="font-size:13px;margin-top:12px">Token totals cover only the calls where Gemini returned counts: input for ${g.rows_with_input_tokens || 0} of ${g.rows_recorded} calls, output for ${g.rows_with_output_tokens || 0} of ${g.rows_recorded}.</p>
-    <p class="mut" style="font-size:13px">Models: ${(g.models || []).map(esc).join(', ') || '—'}. Recording since ${g.first_recorded_at ? esc(new Date(g.first_recorded_at).toLocaleString()) : 'deployment'}.</p>
-    <p class="mut" style="font-size:13px">Usage before this feature was deployed was never recorded, so historical usage is unavailable. Embedding calls for documents and questions are not recorded in this version.</p>
-  ` : `
-    <div class="strip">
-      <div class="sti"><div><b>0</b><span>Answer calls recorded</span></div></div>
-      <div class="sti"><div><b>—</b><span>Input tokens</span></div></div>
-      <div class="sti"><div><b>—</b><span>Output tokens</span></div></div>
-    </div>
-    <p class="mut" style="font-size:13px;margin-top:12px">No Gemini usage has been recorded yet. Usage before this feature was deployed was never recorded.</p>
-  `;
+  const notRecorded = `<p class="mut mg-note">These figures start once the metrics update is installed on the database. Nothing before that was recorded, so nothing is shown.</p>`;
+  const opsBody = !opsRes ? (S.mgmtOpsError ? `<p class="mut mg-note">Could not load: ${esc(S.mgmtOpsError)}. Use Refresh to try again.</p>` : `<div class="mg-kpis">${skel(6)}</div>`)
+    : !ops ? notRecorded : `
+      <div class="mg-kpis six">
+        ${card(n(gOk), 'AI calls succeeded', `last ${days} days`)}
+        ${card(n(gFail), 'AI calls failed', gFail ? 'see Gemini calls below' : 'none', gFail ? 'warn' : '')}
+        ${card(ms(q.avg_latency_ms), 'Avg answer time', 'question → answer, on the server')}
+        ${card(pct(retrievalRate), 'Search found evidence', q.retrieval_attempts ? `${n(q.retrieval_with_evidence)} of ${n(q.retrieval_attempts)} searched questions` : 'no searched questions yet')}
+        ${card(n(q.retrieval_failed), 'Failed searches', 'AI error or timeout', q.retrieval_failed ? 'warn' : '')}
+        ${card(pct(apiErrRate), 'API server error rate', `${n(api.errors_5xx)} of ${n(api.requests)} requests (5xx)`, apiErrRate > 0.01 ? 'warn' : '')}
+        ${card(pct(availability), 'Availability', api.hours_with_traffic ? `${n(api.hours_with_traffic - (api.hours_with_server_errors || 0))} of ${n(api.hours_with_traffic)} active hours without server errors` : 'no traffic recorded yet')}
+        ${card(upText, 'Backend up since restart', opsRes.backend?.gemini_configured ? 'Gemini key configured' : 'Gemini key missing', opsRes.backend?.gemini_configured ? '' : 'warn')}
+      </div>
+      <p class="mut mg-note">Answered ${n(q.answered)} · no reliable answer ${n(q.refused)} · no documents ${n(q.no_documents)} · greetings ${n(q.quick)} · AI errors ${n(q.ai_error)} · timeouts ${n(q.timeout)} · answered by exact-word search ${n(q.keyword_fallback)} · used announcements ${n(q.with_announcements)}. Recording since ${ops.recording_since ? esc(new Date(ops.recording_since).toLocaleDateString()) : '—'}.</p>
+      <div class="dgrid" style="margin-top:14px">
+        <section class="card"><h3 class="mg-h">Usage by portal</h3><div class="tw"><table><thead><tr><th>Portal</th><th>Requests</th><th>Avg time</th><th>4xx</th><th>5xx</th></tr></thead><tbody>${portalRows || '<tr><td colspan="5" class="mut" style="text-align:center;padding:14px">No requests recorded yet.</td></tr>'}</tbody></table></div></section>
+        <section class="card"><h3 class="mg-h">Gemini calls</h3><div class="tw"><table><thead><tr><th>Use</th><th>Calls</th><th>Failed</th><th>Avg time</th><th>Errors</th></tr></thead><tbody>${gemRows || '<tr><td colspan="5" class="mut" style="text-align:center;padding:14px">No Gemini calls recorded yet.</td></tr>'}</tbody></table></div></section>
+      </div>`;
 
   return `<div class="pg wide mgmt-stats-page">
     <div class="hd" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:20px">
       <div>
         <h1 class="ed" style="font-size:28px;margin:0 0 6px">Management Stats</h1>
-        <p class="sub" style="margin:0">Read-only aggregate overview. No student names, emails, question text or chat contents.</p>
+        <p class="sub" style="margin:0">Read-only aggregates. No student names, emails, question text or chat contents.</p>
       </div>
-      <button class="btn sm" data-a="refresh-mgmt-stats" style="display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:10px">
-        ${spIc('spark', 15)} Refresh Stats
-      </button>
+      <button class="btn sm" data-a="refresh-mgmt-stats" style="display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:10px">${spIc('spark', 15)} Refresh</button>
     </div>
-
-    <div style="margin-bottom:26px">
-      <h3 style="font-size:15px;font-weight:700;color:var(--dk);text-transform:uppercase;letter-spacing:0.5px;margin:0 0 14px">Platform Activity</h3>
-      <div class="strip">
-        <div class="sti"><div><b>${questionsAsked}</b><span>Questions asked</span></div></div>
-        <div class="sti"><div><b>${totalTickets}</b><span>Tickets</span></div></div>
-        <div class="sti"><div><b>${resolvedTickets}</b><span>Resolved</span></div></div>
-        <div class="sti"><div><b>${resolutionRate}</b><span>Resolution rate</span></div></div>
-        <div class="sti"><div><b>${avgFirstResponse}</b><span>Avg first response</span></div></div>
-      </div>
-    </div>
-
-    <div style="margin-bottom:26px">
-      <h3 style="font-size:15px;font-weight:700;color:var(--dk);text-transform:uppercase;letter-spacing:0.5px;margin:0 0 14px">University Totals</h3>
-      ${loaded ? '' : `<p class="mut" style="font-size:13px;margin:0 0 10px">${S.mgmtOverviewError ? 'The overview could not be loaded: ' + esc(S.mgmtOverviewError) + '. Use Refresh Stats to try again.' : 'Loading the overview…'}</p>`}
-      <div class="strip">
-        <div class="sti"><div><b>${num(data.students?.total)}</b><span>Students</span></div></div>
-        <div class="sti"><div><b>${num(data.faculty?.total)}</b><span>Faculty</span></div></div>
-        <div class="sti"><div><b>${num(data.documents?.total)}</b><span>Documents</span></div></div>
-        <div class="sti"><div><b>${num(data.announcements?.total)}</b><span>Announcements</span></div></div>
-        <div class="sti"><div><b>${num(ov.responded)}</b><span>Tickets answered</span></div></div>
-        <div class="sti"><div><b>${num(ov.awaiting_response)}</b><span>Awaiting a response</span></div></div>
-      </div>
-      ${loaded ? `<div class="dgrid mg-grid" style="margin-top:16px">
-        <section class="card">${breakdown('Students by batch', sb.batch_year)}${breakdown('Students by course', sb.course)}${breakdown('Students by section', sb.section)}</section>
-        <section class="card">${breakdown('Faculty by department', data.faculty?.by_department)}${breakdown('Tickets by status', Object.fromEntries(Object.entries(ov.by_status || {}).map(([k, n]) => [humanStatus(k), n])))}${breakdown('Documents by status', data.documents?.by_status)}${breakdown('Announcements by category', data.announcements?.by_category)}</section>
-      </div>
-      <p class="mut" style="font-size:12px;margin-top:8px">Median first response ${hrs(ov.median_first_response_hours)} · average time to resolve ${hrs(ov.avg_resolution_hours)} · updated ${data.generated_at ? esc(new Date(data.generated_at).toLocaleString()) : '—'}.</p>` : ''}
-    </div>
-
-    <div style="margin-bottom:26px">
-      <h3 style="font-size:15px;font-weight:700;color:var(--dk);text-transform:uppercase;letter-spacing:0.5px;margin:0 0 14px">Daily Activity</h3>
+    ${S.mgmtError ? `<p class="mut mg-note">Some figures could not be loaded: ${esc(S.mgmtError)}.</p>` : ''}
+    <section class="mg-sec"><h3 class="mg-title">Key figures</h3><div class="mg-kpis">${kpis}</div></section>
+    <section class="mg-sec"><h3 class="mg-title">How UniBuddy is working · last ${days} days</h3>${opsBody}</section>
+    <section class="mg-sec"><h3 class="mg-title">Trends</h3>
       <div class="dgrid">
-        <section class="card">
-          <h3 style="margin:0 0 10px;font-size:16px">Questions per day (last 30 days)</h3>
-          ${bars(a.questions_by_day || [], 'Questions')}
-        </section>
-        <section class="card">
-          <h3 style="margin:0 0 10px;font-size:16px">Tickets per day (last 30 days)</h3>
-          ${bars(a.tickets_by_day || [], 'Tickets')}
-        </section>
+        <section class="card"><h3 class="mg-h">Questions per day</h3>${daily.length ? trend(daily, 'answered', 'Answered', 'ai_errors', 'AI errors') : trend(legacyDays(a.questions_by_day || [], 'count'), 'count', 'Questions')}</section>
+        <section class="card"><h3 class="mg-h">Tickets resolved per day</h3>${daily.length ? trend(daily, 'tickets_resolved', 'Resolved') : trend(legacyDays(a.tickets_by_day || [], 'count'), 'count', 'Tickets created')}</section>
+        ${daily.length ? `<section class="card"><h3 class="mg-h">API requests per day</h3>${trend(daily, 'api_requests', 'Requests', 'api_5xx', 'Server errors')}</section>` : ''}
       </div>
-    </div>
-
-    <div style="margin-bottom:26px">
-      <section class="card">
-        <h3 style="margin:0 0 12px;font-size:16px">By Campus</h3>
-        <div class="tw">
-          <table>
-            <thead>
-              <tr>
-                <th>Campus</th>
-                <th>Tickets</th>
-                <th>Resolved</th>
-                <th>Resolution rate</th>
-                <th>Avg first response</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${campuses || '<tr><td colspan="5" class="mut" style="padding:16px;text-align:center">No campus data available.</td></tr>'}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
-
-    <div style="margin-bottom:20px">
-      <section class="card">
-        <h3 style="margin:0 0 12px;font-size:16px">Gemini answer usage</h3>
-        ${geminiUsageHtml}
-      </section>
-    </div>
+    </section>
   </div>`;
 }
 
@@ -6176,8 +6163,8 @@ function modal(){
     </div></div>`;
   }
   if(m.type==='ann-detail'){
-    const a=S.announcements?.[m.i];if(!a)return '';
-    return `<div class="ov${o}"><div class="modal"><div class="row sp" style="margin-bottom:6px"><span class="cat">${esc(a.c)}</span><span class="dt">${esc(a.d)}</span></div>${a.imp?'<span class="imp">Important</span>':''}<h2 class="ed" style="margin-top:6px">${esc(a.t)}</h2><p class="mut" style="font-size:13px;margin:4px 0 14px">${esc(a.scope==='university_wide'?'University-wide':'Campus')} · ${esc(a.audience==='staff_only'?'Staff only':'Students and staff')}</p>${['authority','faculty'].includes(S.role)?`<p class="mut" style="font-size:13px;margin:0 0 14px">${esc(metaText(a))}</p>`:''}<div style="white-space:pre-wrap;line-height:1.6">${esc(a.b)}</div><div class="row" style="justify-content:flex-end;margin-top:20px"><button class="btn p" data-a="mc">Close</button></div></div></div>`;
+    const a=m.id!=null?(S.announcements||[]).find(x=>String(x.id||x.uuid)===String(m.id)):S.announcements?.[m.i];if(!a)return '';
+    return `<div class="ov${o}"><div class="modal ann-modal" role="dialog" aria-modal="true" aria-label="${esc(a.t)}"><div class="row sp" style="margin-bottom:6px"><span class="cat">${esc(a.c)}</span><span class="dt">${esc(a.d)}</span></div>${a.imp?'<span class="imp">Important</span>':''}<h2 class="ed" style="margin-top:6px">${esc(a.t)}</h2><p class="mut" style="font-size:13px;margin:4px 0 14px">${S.role==='student'?(a.by?esc(a.by)+' · ':''):''}${esc(a.scope==='university_wide'?'University-wide':'Campus')} · ${esc(a.audience==='staff_only'?'Staff only':'Students and staff')}</p>${['authority','faculty'].includes(S.role)?`<p class="mut" style="font-size:13px;margin:0 0 14px">${esc(metaText(a))}</p>`:''}<div class="ann-body">${esc(a.b)}</div><div class="row" style="justify-content:flex-end;margin-top:20px"><button class="btn p" data-a="mc" autofocus>Close</button></div></div></div>`;
   }
   if(m.type==='doc-detail'){
     const d=(S.docs||[]).find(x=>x.uuid===m.uuid);if(!d)return '';
@@ -6203,6 +6190,53 @@ function modal(){
   return `<div class="ov${o}"><div class="modal"><h2>Forward to Faculty</h2><label>Original question</label><div class="demo" style="margin:0;color:var(--ink);padding:10px 12px;background:var(--bg2);border-radius:10px">${esc(q)}</div><div class="g2"><div><label>Department (optional)</label><select id="md">${deptOptions}</select><small>Leave it on “No department” and the question goes to the campus queue for Authority.</small></div><div><label>Priority</label><select id="mp"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></div></div><label>Additional description</label><textarea id="mx" rows="3" placeholder="Add any helpful context for faculty"></textarea><div class="row" style="justify-content:flex-end;margin-top:20px"><button class="btn" data-a="mc">Cancel</button><button class="btn p" data-a="ms">Submit Ticket</button></div></div></div>`;
 }
 
+// An announcement cited by the assistant: open it in the popup, loading the list first if it is not here yet.
+async function openStudentAnnouncement(id){
+  const have=()=>(S.announcements||[]).some(x=>String(x.id||x.uuid)===String(id));
+  if(!have()){const r=await apiCall('/announcements?limit=50');if(r.ok)S.announcements=pageItems(r).map(a=>({...a,c:a.category||'Notice',t:a.title,b:a.body,d:new Date(a.created_at).toLocaleDateString(),imp:a.is_important}))}
+  if(!have()){toast('This announcement is no longer available.');return}
+  spMarkRead(id);S.modal={type:'ann-detail',id};R();
+}
+function closeModal(){if(!S.modal||S.modal.out)return;S.modal.out=1;R();setTimeout(()=>{if(S.pdf?.url)URL.revokeObjectURL(S.pdf.url);S.pdf=null;S.modal=null;R()},160)}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.modal&&!document.querySelector('dialog[open]')){e.preventDefault();closeModal()}});
+document.addEventListener('mousedown',e=>{if(S.modal&&e.target.classList?.contains('ov'))closeModal()});
+
+// Minimal DOM patch: walks the new markup and changes only differing nodes and attributes. Elements with an id are
+// matched by id, so a row added at the top of a list is inserted rather than every row being rewritten. Typed values
+// in inputs are left alone, and a <dialog> keeps its open state.
+function patchChildren(parent,html){const t=document.createElement('template');t.innerHTML=html;patchList(parent,t.content)}
+function patchList(from,to){
+  let f=from.firstChild,t=to.firstChild;
+  while(t){
+    const next=t.nextSibling;
+    if(!f){from.appendChild(t);t=next;continue}
+    if(t.nodeType===1&&t.id&&!(f.nodeType===1&&f.id===t.id)){
+      const m=[...from.children].find(c=>c.id===t.id);
+      if(m){from.insertBefore(m,f);f=m}
+    }
+    const same=f.nodeType===t.nodeType&&f.nodeName===t.nodeName&&(f.nodeType!==1||(f.id||'')===(t.id||''));
+    if(same){
+      if(f.nodeType===1)patchEl(f,t);else if(f.nodeValue!==t.nodeValue)f.nodeValue=t.nodeValue;
+      f=f.nextSibling;
+    }else from.insertBefore(t,f);
+    t=next;
+  }
+  while(f){const n=f.nextSibling;f.remove();f=n}
+}
+function patchEl(f,t){
+  for(const at of t.attributes)if(f.getAttribute(at.name)!==at.value)f.setAttribute(at.name,at.value);
+  for(const at of [...f.attributes]){
+    if(t.hasAttribute(at.name))continue;
+    if(at.name==='open'&&f.nodeName==='DIALOG')continue;
+    // Scripts keep state on forms in data-* attributes (request id for safe retries, busy flag, source answer).
+    if(f.nodeName==='FORM'&&at.name.startsWith('data-'))continue;
+    f.removeAttribute(at.name);
+  }
+  if(f.nodeName==='TEXTAREA'||f.hasAttribute('data-keep'))return;
+  if(f.nodeName==='INPUT'){if(f.type==='checkbox'||f.type==='radio')f.checked=t.hasAttribute('checked');return}
+  patchList(f,t);
+}
+
 // Render Engine
 function R(){
   try{
@@ -6217,7 +6251,14 @@ function R(){
     const html=h+(S.modal?modal():'')+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');
 
     if(html!==window.__lastRenderHtml){
-      window.__lastRenderHtml=html;a.innerHTML=html;
+      window.__lastRenderHtml=html;
+      // Inside a signed-in portal only the parts that changed are updated, so cards, images, open popups and
+      // entry animations are not rebuilt (no "refresh" flash after take, reply or resolve). A new screen or role,
+      // and the landing and sign-in pages (which hold third-party widgets), are drawn from scratch.
+      const screenKey=S.scr+'|'+S.role;
+      if(S.scr!=='landing'&&S.scr!=='login'&&window.__lastRenderScreen===screenKey&&a.firstChild)patchChildren(a,html);
+      else a.innerHTML=html;
+      window.__lastRenderScreen=screenKey;
       kept.forEach(k=>{const el=document.getElementById(k.id);if(!el)return;if(el.type==='checkbox')el.checked=k.checked;else el.value=k.value});
     }
     const t=S.fx=='screen'?a.firstElementChild:S.fx=='view'?$('.main > :last-child'):null;if(t)t.classList.add('fx');S.fx=0;S.chat.forEach(x=>x.n=0);
@@ -6425,13 +6466,16 @@ document.addEventListener('click',async e=>{
   else if(a=='sp-ann-filt'){S.spAnnFilt=v;R()}
   else if(a=='sp-ann-ex'){S.spAnnOpen=S.spAnnOpen||{};spMarkRead(v);S.spAnnOpen[v]=!S.spAnnOpen[v];R()}
   else if(a=='del-conv'){e.stopPropagation();if(S.conversationId===v){S.chat=[];S.conversationId=null}S.hist=(S.hist||[]).filter(c=>c.id!==v);R();apiCall(`/chat/conversations/${v}`,{method:'DELETE'})}
-  else if(a=='rq-dialog'){const idx=+v,msg=S.chat[idx-1]||S.chat[idx];const q=msg?.t||'';const qs=$('#qs'),qt=$('#qt');if(qs)qs.value=q.slice(0,120);if(qt)qt.value=q;const d=$('#dq');if(d&&typeof d.showModal==='function')d.showModal()}
+  else if(a=='rq-no'){const m=S.chat[+v];if(m){m.rqNo=true;R()}}
+  else if(a=='sp-ann-cite'){openStudentAnnouncement(v)}
+  else if(a=='sp-ann-open'){spMarkRead(v);S.modal={type:'ann-detail',id:v};R()}
+  else if(a=='rq-dialog'){const idx=+v,q=(S.chat[idx-1]?.r==='u'?S.chat[idx-1]:S.chat.slice(0,idx).reverse().find(m=>m.r==='u'))?.t||'';const f=$('#qf');if(f)f.dataset.msg=String(idx);const qs=$('#qs'),qt=$('#qt');if(qs)qs.value=q.slice(0,120);if(qt)qt.value=q;const d=$('#dq');if(d&&typeof d.showModal==='function')d.showModal()}
   else if(a=='dl-doc'){downloadDocument(v,el)}
   else if(a=='copy-msg'){const m=S.chat[+v];if(m){const txt=m.t+((m.citations||[]).length?'\n\nSources: '+m.citations.map(c=>c.title+(c.page?' p. '+c.page:'')).join('; '):'');navigator.clipboard?.writeText(txt).then(()=>toast('Copied'),()=>toast('Copy failed: your browser blocked the clipboard.'))}}
   else if(a=='edit-msg'){S.editIdx=+v;R();const t=$('#medit');if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length)}}
   else if(a=='edit-cancel'){S.editIdx=null;R()}
   else if(a=='edit-send'){const t=($('#medit')?.value||'').trim();const idx=+v;if(!t){toast('Write a question first.');return}S.editIdx=null;if(t===S.chat[idx]?.t){R();return}ask(t,idx)}
-  else if(a=='close-dq'){const d=$('#dq');if(d&&typeof d.close==='function')d.close()}
+  else if(a=='close-dq'){const d=$('#dq');if(d&&typeof d.close==='function')d.close();const f=$('#qf');if(f)delete f.dataset.msg}
   else if(a=='sp-ask-dash'){sendDash()}
   else if(a=='sp-copy-support'){const em=supportEmail();if(em){try{navigator.clipboard.writeText(em);toast('Address copied')}catch(_){toast(em)}}}
   else if(a=='sp-save-prof'){const fields=['sid','institute','course','branch','year','sem','batch','section'];const obj={};fields.forEach(k=>{const el=$('#p_'+k);if(el)obj[k]=el.value.trim()});try{localStorage.setItem('ub_prof',JSON.stringify(obj))}catch(e){}toast('Profile saved');R()}
@@ -6448,7 +6492,7 @@ document.addEventListener('click',async e=>{
     try {
       await loadViewData('x');
       // loadViewData does not throw on a failed request, so report what actually happened.
-      toast(S.mgmtOverviewError?'Statistics could not be refreshed: '+S.mgmtOverviewError:'Statistics updated');
+      toast(S.mgmtError?'Some statistics could not be refreshed: '+S.mgmtError:'Statistics updated');
     } catch(err) {
       toast('Failed to refresh statistics: ' + (err?.message || 'Server error'));
     } finally {
@@ -6543,7 +6587,7 @@ document.addEventListener('click',async e=>{
   else if(a=='send')sendChat();
   else if(a=='attach')toast('File attachments are not supported yet. You can describe the issue in the forwarded ticket.')
   else if(a=='fwd'){S.modal={i:+v,q:S.chat[+v-1]?.t||'Question'};R()}
-  else if(a=='mc'){S.modal.out=1;R();setTimeout(()=>{if(S.pdf?.url)URL.revokeObjectURL(S.pdf.url);S.pdf=null;S.modal=null;R()},160)}
+  else if(a=='mc'){closeModal()}
   else if(a=='ms'){
     if(S.actionBusy)return;
     const m=S.modal,msg=S.chat[m.i-1],assistantMessage=S.chat[m.i],departmentId=$('#md')?.value||null;
@@ -6583,6 +6627,8 @@ document.addEventListener('click',async e=>{
     const res=await apiCall(`/tickets/${t.uuid}`,{method:'PATCH',body:JSON.stringify(body)});
     S.actionBusy=false;
     if(!res.ok){el.disabled=false;el.textContent=label;toast((typeof res.error==='string'?res.error:'The update failed.')+' Your text is still in the box.');return}
+    // The page is patched in place now, so the sent text is cleared here rather than by a full redraw.
+    const rpBox=$('#rp');if(rpBox)rpBox.value='';const shareBox=$('#rshare');if(shareBox)shareBox.checked=false;
     applyTicketUpdate(res.data);R();
     toast(a=='resolve'?'Ticket resolved. The student can now see the response and status.':'Response sent. The student can now see it.');
     watchOpenTicket();
@@ -6642,12 +6688,15 @@ document.addEventListener('submit',async e=>{
     S.tickets=(S.tickets||[]).filter(x=>x.uuid!==tempId);
     if(res.ok){
       delete form.dataset.rid;
+      form.reset();const sim=$('#qsim');if(sim)sim.innerHTML='';
       const dlg=$('#dq');
       if(dlg&&typeof dlg.close==='function')dlg.close();
       const created=res.data?.ticket||res.data||{};
       const saved={...ticketView(created),dept:deptLabel(ticketView(created))};
       S.tickets=[saved,...S.tickets.filter(x=>x.uuid!==saved.uuid)];
       S.ticketVersion=(S.ticketVersion||0)+1;
+      const fromMsg=S.chat[+form.dataset.msg];if(form.dataset.msg&&fromMsg){fromMsg.fw=created.ticket_number||'a query';fromMsg.rqNo=false}
+      delete form.dataset.msg;
       toast(res.data?.duplicate?'This query was already sent: '+(created.ticket_number||''):'Query created: '+(created.ticket_number||'saved'));
       S.view='queries';R();loadViewData('queries');
     }else{

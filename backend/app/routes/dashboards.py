@@ -1,11 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from app.middleware.auth import CurrentSession, session_with_roles
 from app.schemas.dashboards import ManagementAnalytics, ManagementStats, StaffDashboard, StudentDashboard
 from app.services.dashboards import (
     management_analytics,
+    management_operations,
     management_platform_overview,
     management_stats,
     staff_dashboard,
@@ -57,3 +58,14 @@ async def management_full_overview(
 ):
     """Management only. University-wide counts and recent rows, read from the database. No document text is returned."""
     return await management_platform_overview(sb)
+
+
+@router.get("/management/operations")
+async def management_operations_overview(
+    _session: Annotated[CurrentSession, Depends(session_with_roles("management"))],
+    days: Annotated[int, Query(ge=1, le=90)] = 30,
+    sb: PostgresClient = Depends(get_data_client),
+):
+    """Management only. Operational performance: AI and retrieval outcomes, Gemini usage, request errors per portal.
+    Aggregates only: no names, questions, answers, conversations or ticket contents."""
+    return await management_operations(sb, days)

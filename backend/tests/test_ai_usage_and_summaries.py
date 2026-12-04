@@ -11,7 +11,7 @@ import pytest
 from app.ai.gemini_client import GenerationUsage
 from app.schemas.auth import CurrentUser
 from app.services import chat_retention
-from app.services.ai_usage import record_usage
+from app.services.ai_usage import drain, record_usage
 from app.services.chat import ask_question
 from app.services.errors import DataServiceError
 from tests.fakes import FakeAI, FakeDataClient, add_ready_document
@@ -19,7 +19,9 @@ from tests.fakes import FakeAI, FakeDataClient, add_ready_document
 CAMPUS = uuid4()
 OLD = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
 RECENT = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-USAGE_FIELDS = {"id", "operation", "model", "request_count", "input_tokens", "output_tokens"}
+# Metadata only: what was called, when, how long, whether it worked, and the token counts. Never text or a user.
+USAGE_FIELDS = {"id", "operation", "model", "request_count", "input_tokens", "output_tokens", "outcome",
+                "latency_ms", "error_code"}
 
 
 def _student():
@@ -150,6 +152,7 @@ async def test_a_question_records_its_embedding_as_a_query_embedding_with_no_tex
     sb.rpc_rows = []
     await ask_question(sb=sb, ai=FakeAI(), user=_student(), access_token="student-token",
                        question="When is the fee due?", conversation_id=None, top_k=5, min_similarity=0.3)
+    await drain()  # usage is written in the background
 
     rows = [r for r in sb.tables["ai_usage_events"] if r["operation"] == "query_embedding"]
     assert len(rows) == 1

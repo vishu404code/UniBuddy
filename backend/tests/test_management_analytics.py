@@ -15,6 +15,7 @@ from app.ai.gemini_client import GeminiClient, GenerationUsage
 from app.config import settings
 from app.main import app
 from app.middleware.auth import get_profile_repository, get_token_verifier
+from app.services.ai_usage import drain
 from app.services.chat import _UsageRecordingGenerator
 from app.services.providers import get_data_client
 from tests.conftest import FakeProfileRepository, make_profile
@@ -169,8 +170,11 @@ async def test_usage_row_holds_only_metadata():
     usage = GenerationUsage(model="chat-model", input_tokens=120, output_tokens=17)
     text = await _UsageRecordingGenerator(_UsageAI(usage), sb).complete("SECRET SYSTEM", "private student question")
     assert text == "answer text"
+    await drain()  # usage is written in the background, never on the student's wait
     [row] = sb.tables["ai_usage_events"]
-    assert set(row) - {"created_at"} == {"id", "operation", "model", "request_count", "input_tokens", "output_tokens"}
+    assert set(row) - {"created_at"} == {"id", "operation", "model", "request_count", "input_tokens", "output_tokens",
+                                         "outcome", "latency_ms", "error_code"}
+    assert row["outcome"] == "success" and row["error_code"] is None
     assert row["operation"] == "answer" and row["model"] == "chat-model"
     assert row["request_count"] == 1 and row["input_tokens"] == 120 and row["output_tokens"] == 17
     assert "private student question" not in repr(sb.tables["ai_usage_events"])
@@ -197,3 +201,46 @@ async def test_generators_without_usage_pass_through_and_record_nothing():
     sb = FakeDataClient()
     assert await _UsageRecordingGenerator(Plain(), sb).complete("s", "u") == "plain"
     assert sb.tables["ai_usage_events"] == []
+
+
+# --- operations metrics (audit 4 Dec 2026) -------------------------------------------------------------------------
+
+@pytest.mark.parametrize("role", ["student", "faculty", "authority"])
+def test_only_management_can_read_operations(client, role):
+    test_client, _ = client
+    assert test_client.get(f"{API}/management/operations", headers=_auth(IDS[role])).status_code == 403
+
+
+def test_operations_are_aggregates_and_the_period_is_bounded(client):
+    test_client, sb = client
+    calls = []
+
+    async def rpc_service(function, payload):
+        calls.append((function, payload))
+        return {"days": payload["p_days"], "questions": {"total": 4, "answered": 3},
+                "gemini": {"answer": {"calls": 3, "success": 3, "failure": 0}}, "api": {"requests": 20}, "daily": []}
+
+    sb.rpc_service = rpc_service
+    response = test_client.get(f"{API}/management/operations?days=7", headers=_auth(IDS["management"]))
+    assert response.status_code == 200
+    body = response.json()
+    assert body["recorded"] is True and body["metrics"]["questions"]["total"] == 4
+    assert calls == [("management_operations_metrics", {"p_days": 7})]
+    assert set(body["backend"]) == {"started_at", "uptime_seconds", "gemini_configured"}
+    for forbidden in ("@", "email", "user_id", "full_name", "question_text", "api_key"):
+        assert forbidden not in response.text
+    for bad in ("0", "91", "-1"):
+        assert test_client.get(f"{API}/management/operations?days={bad}", headers=_auth(IDS["management"])).status_code == 422
+
+
+def test_operations_before_the_migration_say_not_recorded_instead_of_zero(client):
+    from app.services.errors import DataServiceError
+
+    test_client, sb = client
+
+    async def missing(function, payload):
+        raise DataServiceError(501, "function does not exist")
+
+    sb.rpc_service = missing
+    body = test_client.get(f"{API}/management/operations", headers=_auth(IDS["management"])).json()
+    assert body["recorded"] is False and body["metrics"] == {}

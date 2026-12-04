@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from app.ai.gemini_client import AIServiceError
 from app.config import settings
 from app.middleware.auth import CurrentSession, session_with_roles
-from app.middleware.rate_limit import RateLimitMiddleware, SecurityHeadersMiddleware
+from app.middleware.rate_limit import BodySizeLimitMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware
 from app.routes.admin import router as admin_router
 from app.routes.announcements import router as announcements_router
 from app.routes.auth import router as auth_router
@@ -29,7 +29,7 @@ from app.services.chat_retention import tidy_forever
 from app.services.document_worker import run_forever
 from app.services.documents import DocumentError
 from app.services.errors import DataServiceError
-from app.services import request_timing
+from app.services import request_stats, request_timing
 from app.services.providers import get_ai_client, get_data_client, storage_configured
 
 logger = logging.getLogger("unibuddy")
@@ -48,6 +48,7 @@ timing_logger = logging.getLogger("unibuddy.timing")
 async def lifespan(_app: FastAPI):
     worker_task = None
     tidy_task = None
+    stats_task = None
     if settings.database_url and settings.session_secret:
         # Open the database pool before the first request, so the first sign-in after a deploy or
         # restart does not wait for a new TLS connection. A failure here is logged, not fatal.
@@ -67,10 +68,12 @@ async def lifespan(_app: FastAPI):
             # Keep the API up (health checks, sign-in, read routes) when storage is not configured yet.
             # Uploads still fail with a clear 503 until the missing settings are added.
             logger.warning("Document worker not started: %s", exc.detail)
+    if settings.database_url and settings.session_secret:
+        stats_task = asyncio.create_task(request_stats.flush_forever(get_data_client()))
     try:
         yield
     finally:
-        for task in (worker_task, tidy_task):
+        for task in (worker_task, tidy_task, stats_task):
             if task is not None:
                 task.cancel()
 
@@ -100,11 +103,33 @@ async def request_timing_middleware(request: Request, call_next):
             route = request.scope.get("route")
             path = getattr(route, "path", None) or "unmatched"
             parts = " ".join(f"{name}_ms={ms:.0f}" for name, ms in timing.parts_ms.items())
+            request_stats.add(group=request_stats.route_group(path, settings.api_v1_prefix), portal=timing.portal,
+                              status=status_code, ms=total)
             timing_logger.info(
                 "request %s %s status=%s total_ms=%.0f db_calls=%d %s",
                 request.method, path, status_code, total, timing.db_calls, parts,
             )
 
+app.add_middleware(
+    RateLimitMiddleware,
+    api_prefix=settings.api_v1_prefix,
+    auth_limit=settings.rate_limit_auth_per_minute,
+    chat_limit=settings.rate_limit_chat_per_minute,
+    trust_forwarded_for=settings.trust_forwarded_for,
+    general_limit=settings.rate_limit_general_per_minute,
+    anonymous_limit=settings.rate_limit_anonymous_per_minute,
+)
+app.add_middleware(SecurityHeadersMiddleware)
+# Outermost: an oversized body is refused before anything reads it. Uploads (PDFs) get their own larger limit.
+app.add_middleware(
+    BodySizeLimitMiddleware,
+    max_bytes=settings.max_json_body_bytes,
+    upload_max_bytes=settings.max_upload_bytes + 1024 * 1024,  # room for the multipart form fields
+    upload_paths=(f"{settings.api_v1_prefix}/documents",),
+)
+
+# Added last, so it is the outermost layer: refusals from the limits above (429, 413) still carry CORS headers and
+# the page can show their message.
 # The browser sends the session as an Authorization header, never as a cookie, so credentialed
 # cross-origin requests are not needed. Turning them off means a listed origin can never ride on
 # cookies, and only the methods and headers the app uses are allowed.
@@ -116,14 +141,6 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
     max_age=600,
 )
-app.add_middleware(
-    RateLimitMiddleware,
-    api_prefix=settings.api_v1_prefix,
-    auth_limit=settings.rate_limit_auth_per_minute,
-    chat_limit=settings.rate_limit_chat_per_minute,
-    trust_forwarded_for=settings.trust_forwarded_for,
-)
-app.add_middleware(SecurityHeadersMiddleware)
 
 # Service diagnostics reveal configuration and can start paid Gemini calls, so only Management and
 # Super Admin may run them. The plain /health check stays public for uptime pings.

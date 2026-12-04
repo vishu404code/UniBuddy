@@ -558,6 +558,18 @@ def course_filter(value: str) -> str:
     except ValueError as exc:
         raise HTTPException(422, "course must be an id, or unspecified") from exc
 
+async def readable_course_names(sb: PostgresClient, access_token: str) -> dict[str, str]:
+    """Every course name the caller may read (the courses table is small: a few per campus). Fetched at the same
+    time as a list page, so naming the rows' courses costs no extra round trip."""
+    courses = await sb.select_as_user(access_token, "courses", {"select": "id,name", "limit": "1000"})
+    return {str(course["id"]): course["name"] for course in courses}
+
+
+def apply_course_names(rows: list[dict], names: dict[str, str]) -> None:
+    for row in rows:
+        row["course_name"] = names.get(str(row["course_id"])) if row.get("course_id") else None
+
+
 async def attach_course_names(sb: PostgresClient, access_token: str, rows: list[dict]) -> None:
     """Course names come from the courses table under the caller's own access. A course the caller
     may not read gets no name."""

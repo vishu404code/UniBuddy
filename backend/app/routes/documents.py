@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 from urllib.parse import quote
@@ -18,6 +19,8 @@ from app.services.documents import (
     check_pdf_access,
     read_pdf,
     attach_course_names,
+    apply_course_names,
+    readable_course_names,
     batch_filter,
     course_filter,
     stored_bytes_estimate,
@@ -304,8 +307,10 @@ async def list_documents(
         filters["created_at"] = f"gte.{created_from.isoformat()}"
     if created_before is not None:
         filters["created_at~before"] = f"lt.{created_before.isoformat()}"
-    rows, total = await sb.select_page_as_user(
-        session.access_token, "documents", {"select": "*", **filters}, limit, offset
+    # The page and the course names are read at the same time (one wait instead of two).
+    (rows, total), course_names = await asyncio.gather(
+        sb.select_page_as_user(session.access_token, "documents", {"select": "*", **filters}, limit, offset),
+        readable_course_names(sb, session.access_token),
     )
-    await attach_course_names(sb, session.access_token, rows)
+    apply_course_names(rows, course_names)
     return Page[DocumentOut](items=[_to_out(r) for r in rows], total=total, limit=limit, offset=offset)

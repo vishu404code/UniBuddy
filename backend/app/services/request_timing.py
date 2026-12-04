@@ -17,6 +17,7 @@ class RequestTiming:
     started: float = field(default_factory=time.perf_counter)
     parts_ms: dict[str, float] = field(default_factory=dict)
     db_calls: int = 0
+    portal: str | None = None  # the signed-in role, for per-portal request statistics
 
     def add(self, part: str, ms: float) -> None:
         self.parts_ms[part] = self.parts_ms.get(part, 0.0) + ms
@@ -62,3 +63,9 @@ def measure(part: str):
         yield
     finally:
         record(part, (time.perf_counter() - started) * 1000)
+
+
+def set_portal(role: str) -> None:
+    timing = _current.get()
+    if timing is not None:
+        timing.portal = role

@@ -9,16 +9,18 @@ from app.ai.gemini_client import AIServiceError, GeminiClient
 from app.ai.rag import (
     MULTI_PART_EVIDENCE,
     Answer,
+    Evidence,
     answer_question,
     merge_part_evidence,
     select_evidence,
     split_question_parts,
+    word_coverage,
 )
 from app.schemas.auth import CurrentUser
 from app.services.documents import DocumentConflict, DocumentError, DocumentNotFound
 from app.services.postgres_client import PostgresClient
 from app.services.errors import DataServiceError
-from app.services.ai_usage import embedding_model_name, record_usage
+from app.services.ai_usage import embedding_model_name, in_background, record_question, record_usage
 
 MAX_TITLE_LENGTH = 60
 # Saved as the answer when the AI service fails. It has no citations, so the student can
@@ -68,8 +70,9 @@ def _vector_literal(vector: list[float]) -> str:
 
 
 class _UsageRecordingGenerator:
-    """Passes the answer call through and records its usage metadata only: model, time and token
-    counts. No question, answer, user or email is stored. A failure to record never fails the answer."""
+    """Passes the answer call through and records its usage metadata only: model, outcome, time and token
+    counts. No question, answer, user or email is stored. Recording runs in the background and never fails
+    or delays the answer."""
 
     def __init__(self, generator, sb: PostgresClient):
         self._generator = generator
@@ -79,15 +82,35 @@ class _UsageRecordingGenerator:
         complete_with_usage = getattr(self._generator, "complete_with_usage", None)
         if complete_with_usage is None:
             return await self._generator.complete(system, user)
-        text, usage = await complete_with_usage(system, user)
-        await record_usage(
+        begin = time.perf_counter()
+        model = str(getattr(self._generator, "_chat_model", "") or "unknown")
+        try:
+            text, usage = await complete_with_usage(system, user)
+        except AIServiceError as exc:
+            in_background(record_usage(
+                self._sb, operation="answer", model=model, outcome="failure",
+                request_count=max(1, getattr(self._generator, "last_attempts", 1) or 1),
+                latency_ms=(time.perf_counter() - begin) * 1000, error_code=_error_code(exc),
+            ))
+            raise
+        in_background(record_usage(
             self._sb,
             operation="answer",
             model=usage.model,
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
-        )
+            latency_ms=(time.perf_counter() - begin) * 1000,
+        ))
         return text
+
+
+def _error_code(exc: Exception) -> str:
+    """A short, key-free label for a failed AI call, for example 'HTTP 400 INVALID_ARGUMENT/API_KEY_INVALID'."""
+    status = getattr(exc, "status", None)
+    reason = getattr(exc, "reason", None)
+    if status is None and reason is None:
+        return "timeout" if "timed out" in str(exc) else "request_failed"
+    return " ".join(str(p) for p in (f"HTTP {status}" if status else None, reason) if p)[:80]
 
 
 async def _conversation_for_user(sb: PostgresClient, user: CurrentUser, conversation_id: UUID) -> dict:
@@ -104,26 +127,24 @@ def _normalized_words(question: str) -> str:
     return " ".join(re.findall(r"[a-z]+", question.lower()))
 
 
-async def _quick_answer(sb: PostgresClient, access_token: str, question: str) -> Answer | None:
-    """Answers that need no search and no model call. Returns None when the question must be searched.
-
-    A greeting or thanks is answered directly. If the student cannot see any published, ready document,
-    there is nothing to search, so the reply says so at once instead of embedding the question."""
+def _greeting(question: str) -> Answer | None:
     phrase = _normalized_words(question)
     if phrase and len(phrase.split()) <= 4:
         if phrase in GREETINGS:
             return Answer(text=GREETING_MESSAGE, citations=[], abstained=False)
         if phrase in THANKS:
             return Answer(text=THANKS_MESSAGE, citations=[], abstained=False)
+    return None
+
+
+async def _has_visible_documents(sb: PostgresClient, access_token: str) -> bool:
     # Row-level security applies: only documents this student may read are returned.
     visible = await sb.select_as_user(
         access_token,
         "documents",
         {"select": "id", "publication_status": "eq.published", "processing_status": "eq.ready", "limit": "1"},
     )
-    if not visible:
-        return Answer(text=NO_DOCUMENTS_MESSAGE, citations=[], abstained=True)
-    return None
+    return bool(visible)
 
 
 async def _timed(timings: dict[str, float], name: str, awaitable):
@@ -142,6 +163,66 @@ async def _model_call(label: str, awaitable):
         raise AIServiceError(f"Gemini {label} timed out after {MODEL_CALL_TIMEOUT_SECONDS:.0f}s") from exc
 
 
+# Passages found by exact words only (no meaning score) and announcements are used only when they contain at least
+# this share of the question's content words, so a single shared word ("notice", "exam") does not bring in an
+# unrelated source.
+MIN_WORD_COVERAGE = 0.5
+MAX_ANNOUNCEMENT_SOURCES = 2
+ANNOUNCEMENT_CHARS = 1500
+
+
+async def _embed_parts(sb: PostgresClient, ai: GeminiClient, parts: list[str], timings: dict[str, float], meta: dict):
+    """Embeds each part of the question. On an AI failure returns None, so the caller searches by exact words."""
+    begin = time.perf_counter()
+    model = embedding_model_name(ai)
+    try:
+        vectors = await _timed(timings, "embed_ms", _model_call(
+            "embedding", asyncio.gather(*(ai.embed_query(part) for part in parts)),
+        ))
+    except AIServiceError as exc:
+        meta["error_code"] = _error_code(exc)
+        logger.warning("Question embedding failed (%s); searching by exact words", meta["error_code"])
+        in_background(record_usage(sb, operation="query_embedding", model=model, outcome="failure",
+                                   request_count=len(parts), latency_ms=(time.perf_counter() - begin) * 1000,
+                                   error_code=meta["error_code"]))
+        return None
+    in_background(record_usage(sb, operation="query_embedding", model=model, request_count=len(parts),
+                               latency_ms=(time.perf_counter() - begin) * 1000))
+    return vectors
+
+
+async def _search_announcements(sb: PostgresClient, access_token: str, question: str) -> list[Evidence]:
+    """Announcements the student may read (row rules apply) that are clearly about the question."""
+    global _announcement_search_available
+    if not _announcement_search_available:
+        return []
+    try:
+        rows = await sb.rpc_as_user(access_token, "search_announcements", {"query_text": question, "match_count": 5})
+    except DataServiceError as exc:
+        if exc.status_code != 501:
+            raise
+        logger.warning("announcement search unavailable: apply migration 20261205100000")
+        _announcement_search_available = False
+        return []
+    evidence = []
+    for row in rows or []:
+        text = f"{row['title']}\n{row.get('body') or ''}"
+        if not (row.get("keyword_hit") or word_coverage(question, text) >= MIN_WORD_COVERAGE):
+            continue
+        evidence.append(Evidence(
+            chunk_id=_uuid(row["announcement_id"]), document_id=_uuid(row["announcement_id"]),
+            title=row["title"], page_number=None, content=text[:ANNOUNCEMENT_CHARS], similarity=0.0,
+            kind="announcement",
+        ))
+        if len(evidence) >= MAX_ANNOUNCEMENT_SOURCES:
+            break
+    return evidence
+
+
+def _uuid(value) -> UUID:
+    return value if isinstance(value, UUID) else UUID(str(value))
+
+
 async def _answer(
     *,
     sb: PostgresClient,
@@ -155,46 +236,79 @@ async def _answer(
     min_similarity: float,
     timings: dict[str, float],
     started: float,
+    meta: dict,
 ) -> Answer:
-    quick = await _quick_answer(sb, access_token, question)
+    save_question = sb.insert_service(
+        "messages",
+        [{"id": str(user_message_id), "conversation_id": str(conversation_id), "role": "user", "content": question}],
+    )
+    quick = _greeting(question)
     if quick is not None:
-        await sb.insert_service(
-            "messages",
-            [{"id": str(user_message_id), "conversation_id": str(conversation_id), "role": "user", "content": question}],
-        )
-        logger.info("answer: quick=true abstained=%s total_ms=%d", quick.abstained, (time.perf_counter() - started) * 1000)
+        await save_question
+        meta.update(outcome="quick", search_mode="none")
         return quick
 
-    # The question is saved while its query is embedded, so the two waits overlap.
+    # The question is saved while it is embedded and the visible documents are checked, so the waits overlap.
     parts = split_question_parts(question)
-    embed_task = asyncio.ensure_future(_timed(timings, "embed_ms", _model_call(
-        "embedding", asyncio.gather(*(ai.embed_query(part) for part in parts)),
-    )))
+    save_task = asyncio.ensure_future(save_question)
     try:
-        # The save always finishes before the answer is written, so the question is never stored after its reply.
-        await sb.insert_service(
-            "messages",
-            [{"id": str(user_message_id), "conversation_id": str(conversation_id), "role": "user", "content": question}],
+        has_docs, vectors = await asyncio.gather(
+            _has_visible_documents(sb, access_token),
+            _embed_parts(sb, ai, parts, timings, meta),
         )
-        vectors = await embed_task
-        await record_usage(sb, operation="query_embedding", model=embedding_model_name(ai), request_count=len(parts))
+        await save_task  # the question is always stored before its answer
     except BaseException:
-        embed_task.cancel()
+        save_task.cancel()
         raise
-    # Each part of a multi-part question is searched on its own, under the same access rules (RLS).
-    match_rows = await _timed(timings, "match_ms", asyncio.gather(*(
-        _search_chunks(sb, access_token, vector, part, top_k, min_similarity)
-        for vector, part in zip(vectors, parts)
-    )))
-    per_part = [select_evidence(rows, min_similarity=min_similarity, limit=top_k) for rows in match_rows]
-    evidence = per_part[0] if len(per_part) == 1 else merge_part_evidence(per_part, limit=MULTI_PART_EVIDENCE)
+
+    if has_docs:
+        mode = "keyword" if vectors is None else ("hybrid" if _hybrid_search_available else "vector")
+        chunk_searches = [
+            _search_chunks(sb, access_token, None if vectors is None else vectors[i], part, top_k, min_similarity)
+            for i, part in enumerate(parts)
+        ]
+    else:
+        mode, chunk_searches = "none", []
+    results = await _timed(timings, "match_ms", asyncio.gather(
+        _search_announcements(sb, access_token, question), *chunk_searches,
+    ))
+    announcements, match_rows = results[0], results[1:]
+    meta["search_mode"] = mode
+
+    if vectors is None:
+        # Exact-word passages carry no meaning score: keep only those clearly about their part of the question.
+        match_rows = [
+            [r for r in rows if r.get("keyword_hit") or word_coverage(part, r["content"]) >= MIN_WORD_COVERAGE]
+            for part, rows in zip(parts, match_rows)
+        ]
+        per_part = [select_evidence(rows, min_similarity=-1.0, limit=top_k) for rows in match_rows]
+    else:
+        per_part = [select_evidence(rows, min_similarity=min_similarity, limit=top_k) for rows in match_rows]
+    if not per_part:
+        documents = []
+    elif len(per_part) == 1:
+        documents = per_part[0]
+    else:
+        documents = merge_part_evidence(per_part, limit=MULTI_PART_EVIDENCE)
+    evidence = documents + announcements
+    meta.update(evidence_count=len(evidence), announcement_sources=len(announcements))
+
+    if not evidence:
+        if not has_docs:
+            meta["outcome"] = "no_documents"
+            return Answer(text=NO_DOCUMENTS_MESSAGE, citations=[], abstained=True)
+        if vectors is None:
+            # Nothing found by exact words, and the meaning search could not run: an honest "could not check".
+            raise AIServiceError(f"embedding failed and no exact-word match ({meta.get('error_code')})")
+
     answer = await _timed(timings, "answer_ms", _model_call(
         "answer", answer_question(question, evidence, _UsageRecordingGenerator(ai, sb)),
     ))
+    meta.update(outcome="refused" if answer.abstained else "answered", citation_count=len(answer.citations))
     # Counts and durations only, never the question or the answer.
     logger.info(
-        "answer: campus_assigned=%s evidence=%d citations=%d abstained=%s total_ms=%d embed_ms=%d match_ms=%d answer_ms=%d",
-        user.campus_id is not None, len(evidence), len(answer.citations), answer.abstained,
+        "answer: mode=%s evidence=%d announcements=%d citations=%d abstained=%s total_ms=%d embed_ms=%d match_ms=%d answer_ms=%d",
+        mode, len(evidence), len(announcements), len(answer.citations), answer.abstained,
         (time.perf_counter() - started) * 1000, timings.get("embed_ms", 0), timings.get("match_ms", 0),
         timings.get("answer_ms", 0),
     )
@@ -202,12 +316,26 @@ async def _answer(
 
 
 _hybrid_search_available = True
+_announcement_search_available = True
+_text_search_available = True
 
 
 async def _search_chunks(sb: PostgresClient, access_token: str, vector, text: str, top_k: int, min_similarity: float):
-    """Hybrid search (meaning + exact words) when the database has it, else vector-only search. The fallback
-    keeps the assistant working if this backend is deployed before its migration."""
-    global _hybrid_search_available
+    """Hybrid search (meaning + exact words) when the database has it, else vector-only search. Without a vector
+    (the question could not be embedded) the search uses exact words only. Row rules apply in every case."""
+    global _hybrid_search_available, _text_search_available
+    if vector is None:
+        if not _text_search_available:
+            return []
+        try:
+            return await sb.rpc_as_user(access_token, "search_document_chunks_text",
+                                        {"query_text": text, "match_count": top_k})
+        except DataServiceError as exc:
+            if exc.status_code != 501:
+                raise
+            logger.warning("exact-word search unavailable: apply migration 20261205100000")
+            _text_search_available = False
+            return []
     if _hybrid_search_available:
         try:
             return await sb.rpc_as_user(
@@ -260,7 +388,16 @@ async def ask_question(
 
     user_message_id = uuid4()
     timings: dict[str, float] = {}
+    meta: dict = {}
     started = time.perf_counter()
+
+    def record(outcome: str) -> None:
+        in_background(record_question(
+            sb, outcome=outcome, search_mode=meta.get("search_mode"),
+            latency_ms=(time.perf_counter() - started) * 1000, evidence_count=meta.get("evidence_count"),
+            citation_count=meta.get("citation_count"), announcement_sources=meta.get("announcement_sources"),
+            error_code=meta.get("error_code"),
+        ))
 
     try:
         async with asyncio.timeout(ASK_DEADLINE_SECONDS):
@@ -268,13 +405,17 @@ async def ask_question(
                 answer = await _answer(
                     sb=sb, ai=ai, user=user, access_token=access_token, question=question,
                     conversation_id=conversation_id, user_message_id=user_message_id,
-                    top_k=top_k, min_similarity=min_similarity, timings=timings, started=started,
+                    top_k=top_k, min_similarity=min_similarity, timings=timings, started=started, meta=meta,
                 )
             except AIServiceError as exc:
                 logger.warning("Question %s could not be answered: %s", user_message_id, exc)
+                meta.setdefault("error_code", _error_code(exc))
+                meta["outcome"] = "ai_error"
                 answer = Answer(text=UNAVAILABLE_MESSAGE, citations=[], abstained=True)
     except TimeoutError as exc:
         logger.warning("Question %s passed the %.0fs answer deadline", user_message_id, ASK_DEADLINE_SECONDS)
+        meta["error_code"] = "deadline"
+        record("timeout")
         raise AskTimedOut("The answer took too long. Please try again.") from exc
 
     assistant_message_id = uuid4()
@@ -286,19 +427,23 @@ async def ask_question(
                 "conversation_id": str(conversation_id),
                 "role": "assistant",
                 "content": answer.text,
-                "citations": [
-                    {"document_id": str(c.document_id), "title": c.title, "page": c.page}
-                    for c in answer.citations
-                ],
+                "citations": [_citation_json(c) for c in answer.citations],
             }
         ],
     )
+    record(meta.get("outcome", "answered"))
     return AskResult(
         conversation_id=conversation_id,
         user_message_id=user_message_id,
         assistant_message_id=assistant_message_id,
         answer=answer,
     )
+
+
+def _citation_json(c) -> dict:
+    if getattr(c, "kind", "document") == "announcement":
+        return {"announcement_id": str(c.document_id), "title": c.title, "page": None, "kind": "announcement"}
+    return {"document_id": str(c.document_id), "title": c.title, "page": c.page}
 
 
 async def _drop_from_message(sb: PostgresClient, conversation_id: UUID, message_id: UUID) -> None:

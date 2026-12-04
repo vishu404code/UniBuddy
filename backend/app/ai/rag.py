@@ -11,7 +11,8 @@ INSUFFICIENT_MARKER = "INSUFFICIENT_EVIDENCE"
 CITATION_PATTERN = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
 SYSTEM_PROMPT = (
-    "You answer questions for a university campus assistant. Use only the numbered SOURCES. "
+    "You answer questions for a university campus assistant. Use only the numbered SOURCES: passages from "
+    "university documents and official announcements. "
     "Cite every claim with the source number in square brackets, for example [1]. "
     f"If the sources do not contain the answer, reply with exactly {INSUFFICIENT_MARKER} and nothing else. "
     "Do not use outside knowledge. Do not guess dates, fees, rules or deadlines. "
@@ -33,6 +34,8 @@ class Evidence:
     page_number: int | None
     content: str
     similarity: float
+    # "document" (a PDF passage) or "announcement" (an official notice; document_id then holds its id).
+    kind: str = "document"
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,7 @@ class Citation:
     document_id: UUID
     title: str
     page: int | None
+    kind: str = "document"
 
 
 @dataclass(frozen=True)
@@ -88,9 +92,15 @@ def select_evidence(rows: list[dict[str, Any]], min_similarity: float, limit: in
     return unique[:limit]
 
 
+def _source_label(item: Evidence) -> str:
+    if item.kind == "announcement":
+        return f"Announcement: {item.title}"
+    return f"{item.title}, page {item.page_number}"
+
+
 def build_user_prompt(question: str, evidence: list[Evidence]) -> str:
     sources = "\n\n".join(
-        f"[{number}] {item.title}, page {item.page_number}\n{item.content}"
+        f"[{number}] {_source_label(item)}\n{item.content}"
         for number, item in enumerate(evidence, start=1)
     )
     return f"SOURCES:\n{sources}\n\nQUESTION: {question}"
@@ -136,7 +146,8 @@ async def answer_question(question: str, evidence: list[Evidence], generator: Te
         source = evidence[number - 1]
         key = (source.document_id, source.page_number)
         if key not in position:
-            citations.append(Citation(document_id=source.document_id, title=source.title, page=source.page_number))
+            citations.append(Citation(document_id=source.document_id, title=source.title, page=source.page_number,
+                                      kind=source.kind))
             position[key] = len(citations)
         number_to_position[number] = position[key]
     text = "\n".join(_renumber(line, number_to_position) for line in kept)
@@ -231,3 +242,12 @@ def merge_part_evidence(per_part: list[list[Evidence]], limit: int) -> list[Evid
                     merged.append(item)
         rank += 1
     return merged
+
+
+def word_coverage(question: str, text: str) -> float:
+    """Share of the question's content words that appear in the text (0 to 1). Used to keep only passages found by
+    exact words that really are about the question, when there is no meaning (vector) score to rely on."""
+    asked = {w[:5] for w in _content_words(question)}  # a 5-letter stem: "policy" and "policies" match
+    if not asked:
+        return 0.0
+    return len(asked & {w[:5] for w in _content_words(text)}) / len(asked)

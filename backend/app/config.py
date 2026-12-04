@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     # Per-client request limits (requests per minute) for the endpoints that are public or costly.
     # 0 turns a limit off. Behind a proxy (Render), the client address is the last X-Forwarded-For hop.
     rate_limit_auth_per_minute: int = 60
+    # Every other API request, per signed-in session (or per address without a session). 0 turns it off.
+    rate_limit_general_per_minute: int = 300
+    rate_limit_anonymous_per_minute: int = 120
+    # Largest JSON request body accepted (uploads use max_upload_bytes).
+    max_json_body_bytes: int = 256 * 1024
     rate_limit_chat_per_minute: int = 30
     trust_forwarded_for: bool = True
 

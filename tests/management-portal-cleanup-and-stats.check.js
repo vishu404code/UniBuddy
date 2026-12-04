@@ -216,30 +216,34 @@ assert(!renderedStats.includes('Faculty Members'), 'Faculty Members card must be
 assert(!renderedStats.includes('Club Initiatives'), 'Club Initiatives card must be removed');
 assert(!renderedStats.includes('Broadcast Notices'), 'Broadcast Notices card must be removed');
 
-// Section 2: Platform Activity Summary
-assert(renderedStats.includes('Platform Activity'), 'Section 2 heading Platform Activity must exist');
-assert(renderedStats.includes('Questions asked'), 'Section 2 must render Questions asked');
-assert(renderedStats.includes('Tickets'), 'Section 2 must render Tickets');
-assert(renderedStats.includes('Resolved'), 'Section 2 must render Resolved');
-assert(renderedStats.includes('Resolution rate'), 'Section 2 must render Resolution rate');
-assert(renderedStats.includes('Avg first response'), 'Section 2 must render Avg first response');
-
-// Section 3: Daily Activity Charts
-assert(renderedStats.includes('Daily Activity'), 'Section 3 heading Daily Activity must exist');
-assert(renderedStats.includes('Questions per day (last 30 days)'), 'Section 3 must render Questions per day chart');
-assert(renderedStats.includes('Tickets per day (last 30 days)'), 'Section 3 must render Tickets per day chart');
-
-// Section 4: Campus-Wise Analytics
-assert(renderedStats.includes('By Campus'), 'Section 4 heading By Campus must exist');
-assert(renderedStats.includes('Newton Campus'), 'Section 4 must render campus rows');
-assert(renderedStats.includes('Rishihood Campus'), 'Section 4 must render campus rows');
-
-// Section 5: Gemini Answer Usage
-assert(renderedStats.includes('Gemini answer usage'), 'Section 5 heading Gemini answer usage must exist');
-assert(renderedStats.includes('Answer calls recorded'), 'Section 5 must render Answer calls recorded');
-assert(renderedStats.includes('Input tokens'), 'Section 5 must render Input tokens');
-assert(renderedStats.includes('Output tokens'), 'Section 5 must render Output tokens');
-console.log('✓ Management Stats 5 sections (Overview, Platform Activity, Daily Activity, By Campus, Gemini Usage) verified successfully.');
+// Key figures: only the 7 main metrics (audit 4 Dec 2026). Campus and university totals were removed.
+assert(renderedStats.includes('Key figures'), 'Key figures heading must exist');
+for (const label of ['Questions asked', 'Tickets resolved', 'Resolution rate', 'Avg first response', 'Gemini performance', 'Input tokens', 'Output tokens']) {
+  assert(renderedStats.includes(label), `Key figure ${label} must render`);
+}
+assert((renderedStats.match(/class="mg-kpi (warn)?"/g) || []).length === 7, 'Exactly 7 key figures before the operations data loads');
+assert(renderedStats.includes('38,400') && renderedStats.includes('12,850'), 'Recorded token totals must be shown (answer calls before operations metrics)');
+assert(!renderedStats.includes('By Campus') && !renderedStats.includes('University Totals'), 'Campus and university totals are no longer shown');
+// Trends fall back to the older daily counts until operations metrics exist.
+assert(renderedStats.includes('Questions per day') && renderedStats.includes('Tickets resolved per day'), 'Trend charts must render');
+// Operations section: honest state when not recorded, real figures when recorded. No personal data either way.
+evalInCtx("S.mgmtOps={recorded:false,metrics:{},backend:{uptime_seconds:90,gemini_configured:true}}");
+assert(evalInCtx("mgmtPortalView('x')").includes('Nothing before that was recorded'), 'Unrecorded operations must say so, not show zeros');
+evalInCtx(`S.mgmtOps={recorded:true,backend:{uptime_seconds:7200,gemini_configured:true},metrics:{days:30,recording_since:'2026-12-05T00:00:00Z',
+  questions:{total:10,answered:6,refused:2,ai_error:1,timeout:1,retrieval_attempts:10,retrieval_failed:2,retrieval_with_evidence:7,avg_latency_ms:1800},
+  gemini:{answer:{calls:8,success:7,failure:1,input_tokens:900,output_tokens:120,avg_latency_ms:1200,errors:{'HTTP 503 UNAVAILABLE':1}},query_embedding:{calls:10,success:10,failure:0,input_tokens:null,output_tokens:null,errors:{}}},
+  api:{requests:200,errors_4xx:5,errors_5xx:2,hours_with_traffic:10,hours_with_server_errors:1,by_portal:{student:{requests:150,avg_ms:210,errors_4xx:3,errors_5xx:2},faculty:{requests:50,avg_ms:190,errors_4xx:2,errors_5xx:0}}},
+  daily:[{day:'2026-12-05',questions:10,answered:6,ai_errors:2,api_requests:200,api_5xx:2,tickets_resolved:1}]}}`);
+const ops = evalInCtx("mgmtPortalView('x')");
+assert(ops.includes('94.4%'), 'Gemini performance = successful ÷ all calls (17 of 18)');
+assert(ops.includes('70%'), 'Search success = questions with evidence ÷ searched questions');
+assert(ops.includes('1%'), 'API server error rate = 5xx ÷ requests');
+assert(ops.includes('90%'), 'Availability = active hours without server errors');
+assert(ops.includes('HTTP 503 UNAVAILABLE'), 'Gemini error codes are listed');
+assert(ops.includes('Student') && ops.includes('API requests per day'), 'Per-portal usage and request trend render');
+const figures = ops.slice(ops.indexOf('Key figures'));
+for (const bad of ['@', 'email', 'full_name', 'question_text']) assert(!figures.includes(bad), `No personal data: ${bad}`);
+console.log('✓ Management Stats: 7 key figures, operations indicators and trends verified successfully.');
 
 // Test PART B: Authority Portal Profile & Help & Support
 evalInCtx("S.role = 'authority'; S.user = { full_name: 'Registrar John Smith', email: 'authority@unibuddy.edu', role: 'authority', department: 'Academic Affairs' };");

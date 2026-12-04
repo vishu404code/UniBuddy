@@ -144,11 +144,15 @@ console.log('✓ Authority Portal views verified.');
 
 // Test Management Portal
 evalInCtx("S.role = 'management'; S.view = 'x';");
+// Before any figure arrives the page shows loading placeholders, not zeros.
+const loadingView = evalInCtx("placeholder()");
+assert(loadingView.includes('mg-kpi skel') && !loadingView.includes('Questions asked'), 'Loading skeletons, not zeros, before data arrives');
+evalInCtx("S.analytics = {questions_total: 3, ticket_totals: {}, gemini: {}};");
 const mgmtView = evalInCtx("placeholder()");
 assert(mgmtView.includes('Management Stats'), 'Management stats must render');
 assert(!mgmtView.includes('University Overview'), 'University Overview must be removed');
-assert(mgmtView.includes('Platform Activity') && mgmtView.includes('Questions asked'), 'Management platform activity must render');
-assert(mgmtView.includes('Answer calls recorded'), 'Gemini AI analytics must render');
+assert(mgmtView.includes('Key figures') && mgmtView.includes('Questions asked'), 'Management key figures must render');
+assert(mgmtView.includes('Gemini performance') && mgmtView.includes('Input tokens'), 'Gemini AI analytics must render');
 
 console.log('✓ Management Portal views verified.');
 

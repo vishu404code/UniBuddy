@@ -104,7 +104,9 @@ async def test_a_greeting_inside_a_real_question_is_still_searched():
 
 
 @pytest.mark.asyncio
-async def test_no_visible_document_replies_at_once_without_embedding_or_model():
+async def test_no_visible_document_replies_without_searching_or_calling_the_model():
+    # The visible-documents check runs at the same time as the embedding (one wait instead of two), so the question
+    # may be embedded; nothing is searched and no answer is generated.
     sb = FakeDataClient()
     ai = RecordingAI(reply="should not be used")
 
@@ -113,7 +115,7 @@ async def test_no_visible_document_replies_at_once_without_embedding_or_model():
     assert result.answer.text == NO_DOCUMENTS_MESSAGE
     assert result.answer.abstained is True
     assert result.answer.citations == []
-    assert ai.queries == [] and ai.completions == [] and sb.rpc_calls == []
+    assert ai.completions == [] and sb.rpc_calls == []
     assert [m["role"] for m in sb.tables["messages"]] == ["user", "assistant"]
 
 

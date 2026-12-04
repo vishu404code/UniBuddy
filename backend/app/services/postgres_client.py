@@ -31,12 +31,24 @@ IDENT = re.compile(r"^[a-z_][a-z0-9_]*$")
 logger = logging.getLogger("unibuddy.data")
 RESERVED = frozenset({"select", "order", "limit", "offset"})
 COMPARISONS = {"eq": "=", "neq": "<>", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}
-TABLE_FUNCTIONS = frozenset({"match_document_chunks", "claim_document_jobs", "publish_document_version", "similar_shared_answers", "search_document_chunks"})
+TABLE_FUNCTIONS = frozenset({"match_document_chunks", "claim_document_jobs", "publish_document_version", "similar_shared_answers", "search_document_chunks",
+                             "search_document_chunks_text", "search_announcements"})
 SINGLE_ROW_FUNCTIONS = frozenset({"publish_document_version"})
 # A pooled connection that has been idle longer than this is pinged before use. One used more recently is
 # handed out directly: the ping is a full round trip to Neon, and most requests reuse a connection within seconds.
 IDLE_CHECK_SECONDS = 30.0
 PAGE_TOTAL = "ub_page_total"
+
+
+class _AfterCommit:
+    """A read whose rows are taken after the transaction's commit has been sent. In pipeline mode the query and
+    the commit then travel together, so a read costs one round trip to the database instead of two."""
+
+    __slots__ = ("cursor", "finish")
+
+    def __init__(self, cursor, finish: Callable[[Any], Any]):
+        self.cursor = cursor
+        self.finish = finish
 
 
 def _ident(name: str) -> str:
@@ -199,6 +211,8 @@ class PostgresClient:
                     )
                 result = work(conn)
                 conn.execute("commit")
+            if isinstance(result, _AfterCommit):
+                return result.finish(result.cursor)  # the results arrived with the commit's reply
             return result
         except BaseException:
             if not conn.closed and conn.info.transaction_status != TransactionStatus.IDLE:
@@ -255,7 +269,7 @@ class PostgresClient:
 
     async def select_service(self, table: str, params: dict[str, str]) -> list[dict[str, Any]]:
         sql, values = self._select_sql(table, params)
-        return await self._run(None, lambda c: c.execute(sql, values).fetchall())
+        return await self._run(None, lambda c: _AfterCommit(c.execute(sql, values), lambda cur: cur.fetchall()))
 
     async def select_all_service(self, table: str, params: dict[str, str], page_size: int = 1000) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
@@ -270,7 +284,7 @@ class PostgresClient:
     async def select_as_user(self, access_token: str, table: str, params: dict[str, str]) -> list[dict[str, Any]]:
         user = self._user_id(access_token)
         sql, values = self._select_sql(table, params)
-        return await self._run(user, lambda c: c.execute(sql, values).fetchall())
+        return await self._run(user, lambda c: _AfterCommit(c.execute(sql, values), lambda cur: cur.fetchall()))
 
     async def select_page_as_user(
         self, access_token: str, table: str, params: dict[str, str], limit: int, offset: int
@@ -288,23 +302,32 @@ class PostgresClient:
         count_sql, count_values = self._select_sql(table, {k: v for k, v in params.items() if k not in ("select", "order")})
 
         def work(conn):
-            rows = conn.execute(sql, values).fetchall()
-            if rows:
-                total = rows[0][PAGE_TOTAL]
-                for row in rows:
-                    del row[PAGE_TOTAL]
-            elif offset:
-                total = conn.execute(f"select count(*) as n from ({count_sql}) as counted", count_values).fetchone()["n"]
-            else:
-                total = 0
-            return rows, total
+            page = conn.execute(sql, values)
+            # Past the first page an empty page has no row to carry the total, so the count is sent along with the
+            # page (same transaction, same round trip) and used only in that case.
+            counted = conn.cursor().execute(f"select count(*) as n from ({count_sql}) as counted", count_values) if offset else None
+
+            def finish(_):
+                rows = page.fetchall()
+                if rows:
+                    total = rows[0][PAGE_TOTAL]
+                    for row in rows:
+                        del row[PAGE_TOTAL]
+                elif counted is not None:
+                    total = counted.fetchone()["n"]
+                else:
+                    total = 0
+                return rows, total
+
+            return _AfterCommit(None, finish)
 
         return await self._run(user, work)
 
     async def count_as_user(self, access_token: str, table: str, params: dict[str, str]) -> int:
         user = self._user_id(access_token)
         sql, values = self._select_sql(table, {k: v for k, v in params.items() if k not in ("select", "order")})
-        return await self._run(user, lambda c: c.execute(f"select count(*) as n from ({sql}) as counted", values).fetchone()["n"])
+        return await self._run(user, lambda c: _AfterCommit(c.execute(f"select count(*) as n from ({sql}) as counted", values),
+                                                           lambda cur: cur.fetchone()["n"]))
 
     # --- INSERT / UPDATE / DELETE (service) -----------------------------------------
 
@@ -364,15 +387,15 @@ class PostgresClient:
     async def _rpc(self, as_user: UUID | None, function: str, payload: dict[str, Any]) -> Any:
         sql, values = self._rpc_sql(function, payload)
 
-        def work(conn):
-            rows = conn.execute(sql, values).fetchall()
+        def finish(cursor):
+            rows = cursor.fetchall()
             if function in SINGLE_ROW_FUNCTIONS:
                 return rows[0] if rows else None
             if function in TABLE_FUNCTIONS:
                 return rows
             return rows[0]["result"] if rows else None
 
-        return await self._run(as_user, work)
+        return await self._run(as_user, lambda conn: _AfterCommit(conn.execute(sql, values), finish))
 
     # --- Files (through the object store) -------------------------------------------
 
