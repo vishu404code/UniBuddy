@@ -5,6 +5,9 @@ vectors live in one space. Documents use the RETRIEVAL_DOCUMENT task type and qu
 use RETRIEVAL_QUERY, which is how Gemini's retrieval embeddings are meant to be used.
 """
 
+import asyncio
+import logging
+import random
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,10 +24,42 @@ QUERY_TASK = "RETRIEVAL_QUERY"
 ANSWER_MAX_OUTPUT_TOKENS = 450
 # Every model request is bounded, so a stalled connection cannot hold a student's chat open indefinitely.
 MODEL_HTTP_TIMEOUT_MS = 15_000
+# Temporary failures (rate limit, server error) are retried once after a short wait. A 4xx other than 429 is a
+# request or key problem: retrying cannot fix it, so it fails at once.
+RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+RETRY_DELAY_SECONDS = 0.8
+# At most this many Gemini calls run at the same time in this process. Extra calls wait (bounded by the caller's
+# timeout) instead of all hitting the API together, which protects the quota during bursts.
+MAX_CONCURRENT_CALLS = 8
+
+logger = logging.getLogger("unibuddy.gemini")
 
 
 class AIServiceError(Exception):
     """A safe, key-free reason an AI call failed. It never contains the API key or request content."""
+
+    def __init__(self, message: str, *, status: int | None = None, reason: str | None = None):
+        super().__init__(message)
+        self.status = status
+        self.reason = reason
+
+
+def _reason(exc: Exception) -> str | None:
+    """Gemini's error status word (for example INVALID_ARGUMENT or PERMISSION_DENIED) and, when present, the
+    machine-readable reason (for example API_KEY_INVALID). These name the problem without echoing the key or
+    the request text."""
+    status = getattr(exc, "status", None)
+    detail = None
+    details = getattr(exc, "details", None)
+    try:
+        for item in (details or {}).get("error", {}).get("details", []) or []:
+            if isinstance(item, dict) and item.get("reason"):
+                detail = str(item["reason"])
+                break
+    except AttributeError:
+        pass
+    parts = [str(p) for p in (status, detail) if p]
+    return "/".join(parts)[:80] or None
 
 
 @dataclass(frozen=True)
@@ -55,14 +90,29 @@ class GeminiClient:
             api_key=api_key,
             http_options=types.HttpOptions(timeout=MODEL_HTTP_TIMEOUT_MS),
         )
+        self._slots = asyncio.Semaphore(MAX_CONCURRENT_CALLS)
+        # Attempts made by the last call (1, or 2 after a retry). Read by metering; never affects behaviour.
+        self.last_attempts = 0
 
     async def _call(self, label: str, request) -> Any:
-        try:
-            return await request()
-        except genai_errors.APIError as exc:
-            raise AIServiceError(f"Gemini {label} returned HTTP {exc.code}") from exc
-        except Exception as exc:
-            raise AIServiceError(f"Gemini {label} request failed") from exc
+        self.last_attempts = 0
+        for attempt in (1, 2):
+            self.last_attempts = attempt
+            try:
+                async with self._slots:
+                    return await request()
+            except genai_errors.APIError as exc:
+                code = getattr(exc, "code", None)
+                reason = _reason(exc)
+                if attempt == 1 and code in RETRY_STATUS:
+                    logger.warning("Gemini %s returned HTTP %s (%s); retrying once", label, code, reason or "no reason")
+                    await asyncio.sleep(RETRY_DELAY_SECONDS + random.random() * 0.4)
+                    continue
+                suffix = f" ({reason})" if reason else ""
+                raise AIServiceError(f"Gemini {label} returned HTTP {code}{suffix}", status=code, reason=reason) from exc
+            except Exception as exc:
+                raise AIServiceError(f"Gemini {label} request failed ({type(exc).__name__})") from exc
+        raise AIServiceError(f"Gemini {label} request failed")  # not reached: the loop returns or raises
 
     async def _embed(self, texts: list[str], task_type: str) -> list[list[float]]:
         vectors: list[list[float]] = []
@@ -121,3 +171,38 @@ class GeminiClient:
     async def complete(self, system: str, user: str) -> str:
         text, _ = await self.complete_with_usage(system, user)
         return text
+
+    async def _probe(self, label: str, awaitable) -> tuple[bool, dict[str, Any]]:
+        try:
+            value = await awaitable
+            return True, {"ok": True, "value": value}
+        except AIServiceError as exc:
+            return False, {"ok": False, "error": str(exc), "status": exc.status, "reason": exc.reason}
+        except Exception as exc:
+            return False, {"ok": False, "error": f"Gemini {label} check failed ({type(exc).__name__})", "status": None, "reason": None}
+
+    async def test_connection(self) -> dict[str, Any]:
+        """Diagnostic to verify Gemini embedding and chat connectivity without exposing the API key."""
+        embed_ok, embed_info = await self._probe("embedding", self.embed_query("test connectivity"))
+        chat_ok, chat_info = await self._probe(
+            "answer",
+            self.complete("You are a test system.", "Reply with 'PONG'"),
+        )
+        if embed_ok and chat_ok:
+            return {
+                "status": "connected",
+                "embedding_model": self._embedding_model,
+                "embedding_dimensions": len(embed_info["value"]),
+                "chat_model": self._chat_model,
+                "sample_response": str(chat_info["value"])[:50],
+            }
+        embed_detail = {"ok": embed_ok} if embed_ok else embed_info
+        chat_detail = {"ok": chat_ok} if chat_ok else chat_info
+        return {
+            "status": "error",
+            "embedding_model": self._embedding_model,
+            "chat_model": self._chat_model,
+            "embedding": embed_detail,
+            "chat": chat_detail,
+            "error": embed_info.get("error") or chat_info.get("error"),
+        }

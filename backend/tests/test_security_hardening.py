@@ -166,7 +166,7 @@ def test_cors_does_not_allow_credentials_or_unknown_origins(harness):
 
 # --- diagnostics -----------------------------------------------------------------------------------
 
-def test_service_diagnostics_need_management_or_super_admin(harness):
+def test_service_diagnostics_need_management_or_super_admin(harness, monkeypatch):
     client, _ = harness
     assert client.get(f"{API}/health/services").status_code == 401
     assert client.get(f"{API}/health/services", headers=_auth(STUDENT)).status_code == 403
@@ -174,6 +174,23 @@ def test_service_diagnostics_need_management_or_super_admin(harness):
     assert client.post(f"{API}/health/diagnose-gemini", headers=_auth(FACULTY)).status_code == 403
     assert client.get(f"{API}/health/services", headers=_auth(MANAGER)).status_code == 200
     assert client.get(f"{API}/health").status_code == 200  # uptime ping stays public
+
+    class _DiagAI:
+        def __init__(self, payload):
+            self.payload = payload
+
+        async def test_connection(self):
+            return self.payload
+
+    from app import main as app_main
+    monkeypatch.setattr(settings, "gemini_api_key", "fake-diag-key")
+    monkeypatch.setattr(app_main, "get_ai_client", lambda: _DiagAI({"status": "connected", "embedding_dimensions": 1536}))
+    ok_res = client.post(f"{API}/health/diagnose-gemini", headers=_auth(MANAGER))
+    assert ok_res.status_code == 200 and ok_res.json()["status"] == "connected"
+
+    monkeypatch.setattr(app_main, "get_ai_client", lambda: _DiagAI({"status": "error", "error": "Gemini embedding returned HTTP 400"}))
+    err_res = client.post(f"{API}/health/diagnose-gemini", headers=_auth(MANAGER))
+    assert err_res.status_code == 502 and err_res.json()["status"] == "error"
 
 
 # --- pre-authorized accounts -----------------------------------------------------------------------

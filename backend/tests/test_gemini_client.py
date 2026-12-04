@@ -147,3 +147,34 @@ def test_default_models_and_no_openai_settings():
     assert settings.gemini_chat_model == "gemini-3.5-flash-lite"
     assert settings.gemini_api_key is None
     assert not hasattr(settings, "openai_api_key")
+
+
+@pytest.mark.asyncio
+async def test_connection_reports_connected_when_embed_and_chat_succeed():
+    models = FakeModels(reply="PONG")
+
+    result = await _client(models).test_connection()
+
+    assert result["status"] == "connected"
+    assert result["embedding_model"] == "gemini-embedding-001"
+    assert result["embedding_dimensions"] == EMBEDDING_DIMENSIONS
+    assert result["chat_model"] == "gemini-test"
+    assert result["sample_response"] == "PONG"
+
+
+@pytest.mark.asyncio
+async def test_connection_reports_sanitized_error_when_embedding_fails():
+    error = genai_errors.APIError(
+        400,
+        {"error": {"message": f"invalid key {KEY}", "status": "INVALID_ARGUMENT", "details": [{"reason": "API_KEY_INVALID"}]}},
+    )
+    models = FakeModels(reply="PONG", embed_error=error)
+
+    result = await _client(models).test_connection()
+
+    assert result["status"] == "error"
+    assert result["embedding"]["ok"] is False
+    assert result["embedding"]["status"] == 400
+    assert result["embedding"]["reason"] == "INVALID_ARGUMENT/API_KEY_INVALID"
+    assert result["chat"]["ok"] is True
+    assert KEY not in str(result)

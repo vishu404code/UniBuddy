@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -8,7 +9,7 @@ from app.middleware.auth import CurrentSession, session_with_roles
 from app.schemas.announcements import AnnouncementCreate, AnnouncementOut
 from app.schemas.common import Page
 from app.services.announcements import create_announcement
-from app.services.documents import attach_course_names, batch_filter, course_filter, text_filter
+from app.services.documents import apply_course_names, attach_course_names, readable_course_names, batch_filter, course_filter, text_filter
 from app.services.providers import get_data_client
 from app.services.postgres_client import PostgresClient
 
@@ -55,10 +56,12 @@ async def list_announcements(
         filters["created_at"] = f"gte.{created_from.isoformat()}"
     if created_before is not None:
         filters["created_at~before"] = f"lt.{created_before.isoformat()}"
-    rows, total = await sb.select_page_as_user(
-        session.access_token, "announcements", {"select": "*", **filters}, limit, offset
+    # The page and the course names are read at the same time (one wait instead of two).
+    (rows, total), course_names = await asyncio.gather(
+        sb.select_page_as_user(session.access_token, "announcements", {"select": "*", **filters}, limit, offset),
+        readable_course_names(sb, session.access_token),
     )
-    await attach_course_names(sb, session.access_token, rows)
+    apply_course_names(rows, course_names)
     return Page[AnnouncementOut](items=rows, total=total, limit=limit, offset=offset)
 
 

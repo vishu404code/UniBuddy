@@ -53,6 +53,7 @@ async def get_current_session(
 
     if profile is None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "No UniBuddy profile exists for this account")
+    request_timing.set_portal(profile.role)
     return CurrentSession(user=profile, access_token=credentials.credentials)
 
 

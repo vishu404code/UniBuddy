@@ -1,17 +1,23 @@
+import asyncio
 from datetime import datetime, timezone
 from typing import Any
 
 from app.services.postgres_client import PostgresClient
+from app.services.errors import DataServiceError
+from app.config import settings
+from app.services import request_stats
 
 TICKET_STATUSES = ["submitted", "assigned", "in_progress", "resolved"]
 
 
 async def student_dashboard(sb: PostgresClient, access_token: str) -> dict[str, Any]:
-    total_tickets = await sb.count_as_user(access_token, "tickets", {})
-    by_status = {}
-    for status in TICKET_STATUSES:
-        by_status[status] = await sb.count_as_user(access_token, "tickets", {"status": f"eq.{status}"})
-    total_questions = await sb.count_as_user(access_token, "messages", {"role": "eq.user"})
+    # Independent counts, run together instead of one after another.
+    total_tickets, total_questions, *counts = await asyncio.gather(
+        sb.count_as_user(access_token, "tickets", {}),
+        sb.count_as_user(access_token, "messages", {"role": "eq.user"}),
+        *(sb.count_as_user(access_token, "tickets", {"status": f"eq.{status}"}) for status in TICKET_STATUSES),
+    )
+    by_status = dict(zip(TICKET_STATUSES, counts))
     return {
         "total_questions": total_questions,
         "total_tickets": total_tickets,
@@ -32,8 +38,11 @@ async def management_stats(sb: PostgresClient) -> dict[str, Any]:
 
 async def management_analytics(sb: PostgresClient) -> dict[str, Any]:
     """Aggregates only: question and ticket counts by day, recorded Gemini usage, and ticket totals."""
-    activity = await sb.rpc_service("management_activity_stats", {})
-    tickets = await sb.rpc_service("management_ticket_stats", {})
+    # Independent reads: run together, so the wait is one round trip instead of two.
+    activity, tickets = await asyncio.gather(
+        sb.rpc_service("management_activity_stats", {}),
+        sb.rpc_service("management_ticket_stats", {}),
+    )
     return {**activity, "ticket_totals": tickets}
 
 
@@ -60,3 +69,23 @@ async def management_platform_overview(sb: PostgresClient) -> dict[str, Any]:
     recorded timestamps (first faculty response, resolution), not estimates.
     """
     return await sb.rpc_service("management_overview", {})
+
+
+async def management_operations(sb: PostgresClient, days: int) -> dict[str, Any]:
+    """How well UniBuddy is working: question outcomes, Gemini calls and tokens, request errors per portal, and
+    trends. Counts and durations only. Before migration 20261205100000 it says the figures are not recorded yet."""
+    try:
+        metrics = await sb.rpc_service("management_operations_metrics", {"p_days": days})
+    except DataServiceError as exc:
+        if exc.status_code != 501:
+            raise
+        metrics = None
+    return {
+        "recorded": metrics is not None,
+        "metrics": metrics or {},
+        "backend": {
+            "started_at": request_stats.STARTED_AT.isoformat(),
+            "uptime_seconds": request_stats.uptime_seconds(),
+            "gemini_configured": bool(settings.gemini_api_key),
+        },
+    }

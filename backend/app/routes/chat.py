@@ -57,7 +57,7 @@ async def ask(
         assistant_message_id=result.assistant_message_id,
         answer=answer.text,
         abstained=answer.abstained,
-        citations=[CitationOut(document_id=c.document_id, title=c.title, page=c.page) for c in answer.citations],
+        citations=[CitationOut(document_id=c.document_id, title=c.title, page=c.page, kind=c.kind) for c in answer.citations],
         escalation_available=answer.abstained,
     )
 

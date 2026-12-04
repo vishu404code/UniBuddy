@@ -450,6 +450,10 @@ class FakeDataClient:
         ]
 
     async def rpc_as_user(self, access_token, function, payload):
+        if function == "search_announcements":
+            # Kept apart from rpc_calls, which tests use to check the document (chunk) search.
+            self.__dict__.setdefault("announcement_calls", []).append((access_token, payload))
+            return copy.deepcopy(self.rpc_responses.get(function, []))
         self.rpc_calls.append((access_token, function, payload))
         if function in self.rpc_responses:
             return copy.deepcopy(self.rpc_responses[function])

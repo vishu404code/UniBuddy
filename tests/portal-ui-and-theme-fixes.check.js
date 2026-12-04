@@ -108,9 +108,9 @@ assert(!mgmtView.includes('Student Body'), 'Student Body card must NOT render');
 assert(!mgmtView.includes('Faculty Members'), 'Faculty Members card must NOT render');
 assert(!mgmtView.includes('Club Initiatives'), 'Club Initiatives card must NOT render');
 assert(!mgmtView.includes('Broadcast Notices'), 'Broadcast Notices card must NOT render');
-assert(mgmtView.includes('Platform Activity'), 'Platform Activity section must render');
-assert(mgmtView.includes('Daily Activity'), 'Daily Activity section must render');
-assert(mgmtView.includes('By Campus'), 'By Campus section must render');
+assert(mgmtView.includes('Key figures'), 'Key figures section must render');
+assert(mgmtView.includes('How UniBuddy is working'), 'Operations section must render');
+assert(mgmtView.includes('Trends'), 'Trends section must render');
 console.log('✓ Management Stats: University Overview completely removed, other sections intact.');
 
 // Faculty Staff Overview

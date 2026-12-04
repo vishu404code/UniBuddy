@@ -13,9 +13,11 @@ class AskRequest(BaseModel):
 
 
 class CitationOut(BaseModel):
+    # For kind "announcement", document_id holds the announcement's id (the page opens the announcement).
     document_id: UUID
     title: str
     page: int | None
+    kind: Literal["document", "announcement"] = "document"
 
 
 class AskResponse(BaseModel):
