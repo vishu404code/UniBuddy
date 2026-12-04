@@ -54,8 +54,9 @@ async def test_faculty_takes_an_unassigned_ticket_and_moves_it_to_assigned():
 
     assert detail["ticket"]["assigned_faculty_id"] == str(faculty.id)
     assert detail["ticket"]["status"] == "assigned"
-    assert [e["event_type"] for e in detail["events"]] == ["assignment"]
-    assert sb.tables["notifications"] == []
+    assert [e["event_type"] for e in detail["events"]] == ["assignment", "status_change"]
+    # The student is told that faculty accepted the ticket.
+    assert [n["user_id"] for n in sb.tables["notifications"]] == [str(student.id)]
 
 
 @pytest.mark.asyncio
@@ -69,7 +70,8 @@ async def test_status_change_and_reply_are_recorded_and_notify_the_student():
 
     assert detail["ticket"]["status"] == "in_progress"
     types = [e["event_type"] for e in detail["events"]]
-    assert types == ["status_change", "reply"]
+    assert types == ["reply", "status_change"]
+    assert detail["ticket"]["first_response_at"] is not None
     assert sb.tables["notifications"][0]["user_id"] == str(student.id)
 
 
@@ -123,15 +125,15 @@ async def test_concurrent_status_change_is_detected():
     sb = FakeDataClient(visible=_visible_to_all)
     sb.tables["tickets"].append(_ticket(student, assigned=faculty, status="assigned"))
     ticket_id = sb.tables["tickets"][0]["id"]
-    original_update = sb.update_service
+    original_rpc = sb.rpc_service
 
-    async def concurrent_update(table, filters, values):
-        for row in sb.tables[table]:
+    async def concurrent_update(function, payload):
+        for row in sb.tables["tickets"]:
             if row["id"] == ticket_id:
                 row["status"] = "in_progress"  # another request moves the ticket after our read
-        return await original_update(table, filters, values)
+        return await original_rpc(function, payload)
 
-    sb.update_service = concurrent_update
+    sb.rpc_service = concurrent_update  # the guard is the transactional RPC's expected-status check
 
     with pytest.raises(DocumentConflict, match="changed by someone else"):
         await _update(sb, faculty, ticket_id, status="resolved")
@@ -217,20 +219,19 @@ async def test_student_dashboard_counts_only_what_rls_returns():
 
 @pytest.mark.asyncio
 async def test_two_faculty_taking_the_same_in_progress_ticket_at_once_only_one_wins():
-    # The status stays the same when an unassigned in-progress ticket is taken, so only the
-    # assignee filter stops the second faculty member from overwriting the first.
+    # The second request read the ticket while it was still unassigned; the first one lands before its
+    # write. The database call re-checks the assignee under a row lock, so the second one is refused.
     first, second, student = _user("faculty"), _user("faculty"), _user("student")
     sb = FakeDataClient(visible=_visible_to_all)
     sb.tables["tickets"].append(_ticket(student, status="in_progress"))
     ticket_id = sb.tables["tickets"][0]["id"]
-    real_update = sb.update_service
+    real_rpc = sb.rpc_service
 
-    async def first_takes_it_in_between(table, filters, updates):
-        # The second request read the ticket while it was still unassigned; the first one lands now.
+    async def first_takes_it_in_between(function, payload):
         sb.tables["tickets"][0]["assigned_faculty_id"] = str(first.id)
-        return await real_update(table, filters, updates)
+        return await real_rpc(function, payload)
 
-    sb.update_service = first_takes_it_in_between
-    with pytest.raises(DocumentConflict, match="changed by someone else"):
+    sb.rpc_service = first_takes_it_in_between
+    with pytest.raises(DocumentConflict, match="already assigned"):
         await _update(sb, second, ticket_id, take_ticket=True)
     assert sb.tables["tickets"][0]["assigned_faculty_id"] == str(first.id)

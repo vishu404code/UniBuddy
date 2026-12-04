@@ -34,5 +34,12 @@ class GoogleTokenIn(BaseModel):
 class SessionOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    # The signed-in profile, so the page can open the right portal without a second /auth/me request.
     user: CurrentUser | None = None
+
+
+class DevLoginIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=254)
 

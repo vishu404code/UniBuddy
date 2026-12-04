@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
     conversation_id: UUID | None = None
+    # Editing a sent question: this question and every message after it are replaced by the new answer.
+    replace_message_id: UUID | None = None
 
 
 class CitationOut(BaseModel):
@@ -27,7 +29,8 @@ class AskResponse(BaseModel):
 
 
 class ForwardRequest(BaseModel):
-    department_id: UUID
+    # Optional. Without a department the ticket goes to the campus queue.
+    department_id: UUID | None = None
     priority: Literal["low", "medium", "high"] = "medium"
     description: str | None = Field(default=None, max_length=2000)
 

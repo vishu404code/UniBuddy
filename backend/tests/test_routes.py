@@ -11,7 +11,7 @@ from app.middleware.auth import get_token_verifier, get_profile_repository
 from app.services.providers import get_ai_client, get_data_client
 from app.services.errors import DataServiceError
 from tests.conftest import FakeProfileRepository, make_profile
-from tests.fakes import FakeAI, FakeDataClient
+from tests.fakes import FakeAI, FakeDataClient, add_ready_document
 
 API = settings.api_v1_prefix
 CAMPUS = str(uuid4())
@@ -62,14 +62,14 @@ def _auth(user_id):
 
 def test_upload_requires_a_signed_in_user(harness):
     client, _, _ = harness
-    response = client.post(f"{API}/documents", data={"title": "x"},
+    response = client.post(f"{API}/documents", data={"audience": "all_students", "title": "x"},
                            files={"file": ("a.pdf", _pdf_bytes(), "application/pdf")})
     assert response.status_code == 401
 
 
 def test_students_cannot_upload_documents(harness):
     client, sb, _ = harness
-    response = client.post(f"{API}/documents", headers=_auth(STUDENT_ID), data={"title": "x"},
+    response = client.post(f"{API}/documents", headers=_auth(STUDENT_ID), data={"audience": "all_students", "title": "x"},
                            files={"file": ("a.pdf", _pdf_bytes(), "application/pdf")})
     assert response.status_code == 403
     assert sb.tables["documents"] == []
@@ -78,7 +78,7 @@ def test_students_cannot_upload_documents(harness):
 def test_faculty_upload_is_accepted_and_queued(harness):
     client, sb, _ = harness
     response = client.post(f"{API}/documents", headers=_auth(FACULTY_ID),
-                           data={"title": "Fee Policy", "visibility": "public_students", "scope": "campus"},
+                           data={"audience": "all_students", "title": "Fee Policy", "visibility": "public_students", "scope": "campus"},
                            files={"file": ("fee.pdf", _pdf_bytes(), "application/pdf")})
 
     assert response.status_code == 202
@@ -93,7 +93,7 @@ def test_faculty_upload_is_accepted_and_queued(harness):
 def test_queued_upload_reports_that_ai_processing_waits_for_the_key(harness, monkeypatch):
     client, _, _ = harness
     monkeypatch.setattr(settings, "gemini_api_key", None)
-    response = client.post(f"{API}/documents", headers=_auth(FACULTY_ID), data={"title": "x"},
+    response = client.post(f"{API}/documents", headers=_auth(FACULTY_ID), data={"audience": "all_students", "title": "x"},
                            files={"file": ("a.pdf", _pdf_bytes(), "application/pdf")})
 
     assert response.status_code == 202
@@ -164,14 +164,14 @@ def test_staff_dashboard_is_limited_to_faculty_and_authority(harness):
 def test_upload_rejects_unknown_visibility(harness):
     client, _, _ = harness
     response = client.post(f"{API}/documents", headers=_auth(FACULTY_ID),
-                           data={"title": "x", "visibility": "everyone"},
+                           data={"audience": "all_students", "title": "x", "visibility": "everyone"},
                            files={"file": ("a.pdf", _pdf_bytes(), "application/pdf")})
     assert response.status_code == 422
 
 
 def test_non_pdf_upload_returns_400_with_message(harness):
     client, _, _ = harness
-    response = client.post(f"{API}/documents", headers=_auth(FACULTY_ID), data={"title": "x"},
+    response = client.post(f"{API}/documents", headers=_auth(FACULTY_ID), data={"audience": "all_students", "title": "x"},
                            files={"file": ("a.txt", b"hello", "text/plain")})
     assert response.status_code == 400
     assert response.json() == {"detail": "Only PDF uploads are supported"}
@@ -179,6 +179,7 @@ def test_non_pdf_upload_returns_400_with_message(harness):
 
 def test_student_chat_returns_answer_with_citation(harness):
     client, sb, _ = harness
+    add_ready_document(sb)
     sb.rpc_rows = [{"chunk_id": str(uuid4()), "document_id": str(uuid4()), "title": "Fee Policy",
                     "page_number": 3, "content": "Pay in week two.", "similarity": 0.8}]
 
@@ -194,6 +195,7 @@ def test_student_chat_returns_answer_with_citation(harness):
 
 def test_chat_abstains_and_offers_escalation_when_no_evidence(harness):
     client, sb, _ = harness
+    add_ready_document(sb)
     sb.rpc_rows = []
 
     response = client.post(f"{API}/chat/ask", headers=_auth(STUDENT_ID), json={"question": "Ghost policy?"})
@@ -277,3 +279,113 @@ def test_announcements_list_for_students(harness):
     assert response.status_code == 200
     assert response.json()["items"][0]["title"] == "Library hours"
     assert response.json()["total"] == 1
+
+
+def test_same_file_name_and_size_is_refused_as_a_duplicate(harness):
+    client, sb, _ = harness
+    pdf = _pdf_bytes()
+    first = client.post(f"{API}/documents", headers=_auth(FACULTY_ID),
+                        data={"audience": "all_students", "title": "Fee Policy", "visibility": "public_students", "scope": "campus"},
+                        files={"file": ("fee.pdf", pdf, "application/pdf")})
+    second = client.post(f"{API}/documents", headers=_auth(FACULTY_ID),
+                         data={"audience": "all_students", "title": "Fee Policy again", "visibility": "public_students", "scope": "campus"},
+                         files={"file": ("fee.pdf", pdf, "application/pdf")})
+
+    assert first.status_code == 202
+    assert second.status_code == 409
+    assert "already in the library" in second.json()["detail"]
+    assert len(sb.tables["documents"]) == 1
+
+
+def test_different_file_with_the_same_name_is_still_accepted(harness):
+    client, sb, _ = harness
+    first = client.post(f"{API}/documents", headers=_auth(FACULTY_ID),
+                        data={"audience": "all_students", "title": "Fee Policy", "visibility": "public_students", "scope": "campus"},
+                        files={"file": ("fee.pdf", _pdf_bytes(), "application/pdf")})
+    longer = _pdf_bytes() + b"\n% revised\n"
+    second = client.post(f"{API}/documents", headers=_auth(FACULTY_ID),
+                         data={"audience": "all_students", "title": "Fee Policy v2", "visibility": "public_students", "scope": "campus"},
+                         files={"file": ("fee.pdf", longer, "application/pdf")})
+
+    assert first.status_code == 202
+    assert second.status_code == 202
+    assert len(sb.tables["documents"]) == 2
+
+
+def test_upload_is_refused_before_the_app_storage_budget_is_passed(harness, monkeypatch):
+    client, sb, _ = harness
+    monkeypatch.setattr(settings, "storage_budget_bytes", 10)
+    response = client.post(f"{API}/documents", headers=_auth(FACULTY_ID),
+                           data={"audience": "all_students", "title": "Too big", "visibility": "public_students", "scope": "campus"},
+                           files={"file": ("big.pdf", _pdf_bytes(), "application/pdf")})
+
+    assert response.status_code == 507
+    assert "Nothing was uploaded" in response.json()["detail"]
+    assert sb.tables["documents"] == []
+
+
+def test_ask_past_the_deadline_returns_a_visible_503(harness, monkeypatch):
+    import asyncio
+
+    from app.services import chat as chat_service
+
+    client, sb, _ = harness
+    add_ready_document(sb)
+    monkeypatch.setattr(chat_service, "ASK_DEADLINE_SECONDS", 0.05)
+
+    class StalledEmbeddingAI(FakeAI):
+        async def embed_query(self, text):
+            await asyncio.sleep(3600)
+
+    app.dependency_overrides[get_ai_client] = lambda: StalledEmbeddingAI()
+    response = client.post(f"{API}/chat/ask", headers=_auth(STUDENT_ID), json={"question": "When is the fee due?"})
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "The answer took too long. Please try again."}
+
+
+def test_listing_conversations_makes_no_model_call_and_removes_nothing(harness):
+    """Reading history must not summarize or delete (that work runs in the background worker)."""
+    from datetime import datetime, timedelta, timezone
+
+    client, sb, ai = harness
+    old = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
+    conversation = uuid4()
+    sb.tables["conversations"].append({"id": str(conversation), "user_id": str(STUDENT_ID), "title": "old", "created_at": old})
+    message = uuid4()
+    sb.tables["messages"].append({"id": str(message), "conversation_id": str(conversation), "role": "user",
+                                  "content": "an old question", "created_at": old})
+
+    response = client.get(f"{API}/chat/conversations", headers=_auth(STUDENT_ID))
+
+    assert response.status_code == 200
+    assert ai.completions == []
+    assert [m["id"] for m in sb.tables["messages"]] == [str(message)]
+
+
+def test_an_upload_without_an_audience_is_refused_before_the_file_is_read(harness):
+    client, sb, _ = harness
+    response = client.post(f"{API}/documents", headers=_auth(FACULTY_ID), data={"title": "No audience"},
+                           files={"file": ("a.pdf", _pdf_bytes(), "application/pdf")})
+
+    assert response.status_code == 400
+    assert "Choose who can see this document" in response.json()["detail"]
+    assert sb.tables["documents"] == []
+
+
+def test_the_deployed_publish_form_with_a_real_course_is_stored_as_targeted(harness):
+    client, sb, _ = harness
+    course = uuid4()
+    sb.tables["courses"].append({"id": str(course), "campus_id": CAMPUS, "name": "bba", "active": True})
+    sb.tables["filter_options"].append({"campus_id": CAMPUS, "kind": "batch", "value": "2026", "active": True})
+    sb.tables["filter_options"].append({"campus_id": CAMPUS, "kind": "section", "value": "a", "active": True})
+    response = client.post(
+        f"{API}/documents", headers=_auth(FACULTY_ID),
+        data={"title": "Lecture 15", "visibility": "public_students", "scope": "campus",
+              "batch_year": "2026", "section": "a", "course_id": str(course)},
+        files={"file": ("lecture.pdf", _pdf_bytes(), "application/pdf")},
+    )
+    assert response.status_code == 202, response.text
+    stored = sb.tables["documents"][0]
+    assert (stored["batch_year"], stored["section"], str(stored["course_id"])) == (2026, "a", str(course))
+    assert stored["publication_status"] == "draft"  # uploads still start as drafts
