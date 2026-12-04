@@ -53,13 +53,21 @@ def _seed(sb, uploader, scope, status="ready", publication="draft"):
 async def _upload(sb, user, scope):
     return await upload_document(sb=sb, uploader=user, title="Notice", visibility="public_students", scope=scope,
                                  department_id=None, filename="n.pdf", content_type="application/pdf",
-                                 data=_pdf(), max_bytes=1024 * 1024, storage_bucket=BUCKET)
+                                 data=_pdf(), max_bytes=1024 * 1024, storage_bucket=BUCKET, audience="all_students")
 
 
 @pytest.mark.asyncio
-async def test_faculty_cannot_upload_university_wide_documents():
+async def test_faculty_can_upload_university_wide_documents():
+    doc = await _upload(FakeDataClient(), _user("faculty"), "university_wide")
+    assert doc["scope"] == "university_wide"
+
+
+@pytest.mark.asyncio
+async def test_student_cannot_handle_university_wide_documents():
+    from app.services.documents import require_university_wide_permission
+
     with pytest.raises(DocumentForbidden):
-        await _upload(FakeDataClient(), _user("faculty"), "university_wide")
+        require_university_wide_permission(_user("student"), "university_wide")
 
 
 @pytest.mark.asyncio
@@ -95,7 +103,7 @@ async def test_authority_publishes_a_university_wide_document():
     assert published["publication_status"] == "published"
 
 
-def test_faculty_upload_route_refuses_university_wide_scope():
+def test_faculty_upload_route_accepts_university_wide_scope():
     verifier_user = _user("faculty")
     app.dependency_overrides[get_token_verifier] = lambda: type("V", (), {"verify": lambda self, t: __import__("uuid").UUID(t)})()
     app.dependency_overrides[get_profile_repository] = lambda: FakeProfileRepository(
@@ -106,12 +114,13 @@ def test_faculty_upload_route_refuses_university_wide_scope():
         response = TestClient(app).post(
             f"{settings.api_v1_prefix}/documents",
             headers={"Authorization": f"Bearer {verifier_user.id}"},
-            data={"title": "Notice", "scope": "university_wide"},
+            data={"audience": "all_students", "title": "Notice", "scope": "university_wide"},
             files={"file": ("n.pdf", _pdf(), "application/pdf")},
         )
     finally:
         app.dependency_overrides.clear()
-    assert response.status_code == 403
+    assert response.status_code == 202
+    assert response.json()["scope"] == "university_wide"
 
 
 def test_faculty_publish_route_refuses_a_university_wide_document():

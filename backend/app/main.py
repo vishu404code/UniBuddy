@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -16,42 +16,94 @@ from app.routes.admin import router as admin_router
 from app.routes.announcements import router as announcements_router
 from app.routes.auth import router as auth_router
 from app.routes.chat import router as chat_router
+from app.routes.courses import router as courses_router
 from app.routes.departments import router as departments_router
+from app.routes.options import router as options_router
+from app.routes.people import router as people_router
 from app.routes.dashboards import router as dashboards_router
 from app.routes.documents import router as documents_router
 from app.routes.notifications import router as notifications_router
 from app.routes.provisioning import router as provisioning_router
 from app.routes.tickets import router as tickets_router
+from app.services.chat_retention import tidy_forever
 from app.services.document_worker import run_forever
 from app.services.documents import DocumentError
 from app.services.errors import DataServiceError
-from app.services.providers import get_ai_client, get_data_client
+from app.services import request_timing
+from app.services.providers import get_ai_client, get_data_client, storage_configured
 
 logger = logging.getLogger("unibuddy")
+# Uvicorn configures only its own loggers. Without a handler here, every INFO line from the app's loggers
+# (request timings, chat stage timings, worker progress) is dropped in production.
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+    logger.addHandler(_handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+timing_logger = logging.getLogger("unibuddy.timing")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     worker_task = None
+    tidy_task = None
     if settings.database_url and settings.session_secret:
         # Open the database pool before the first request, so the first sign-in after a deploy or
-        # restart does not wait for new TLS connections. A failure here is logged, not fatal.
+        # restart does not wait for a new TLS connection. A failure here is logged, not fatal.
         try:
             await asyncio.to_thread(get_data_client().warm_up)
         except Exception as exc:  # noqa: BLE001 - startup must not fail on a slow database
             logger.warning("Database pool warm-up did not finish: %s", type(exc).__name__)
-    if settings.document_worker_enabled and settings.database_url and settings.session_secret:
-        ai = get_ai_client() if settings.gemini_api_key else None
-        worker_task = asyncio.create_task(run_forever(get_data_client(), ai))
-        logger.info("Document worker started in this process")
+    if settings.document_worker_enabled and settings.database_url and settings.session_secret and storage_configured():
+        try:
+            ai = get_ai_client() if settings.gemini_api_key else None
+            worker_task = asyncio.create_task(run_forever(get_data_client(), ai))
+            if ai is not None:
+                # Old student chats are summarized and removed here, not on a student's request.
+                tidy_task = asyncio.create_task(tidy_forever(sb=get_data_client(), ai=ai))
+            logger.info("Document worker started in this process")
+        except HTTPException as exc:
+            # Keep the API up (health checks, sign-in, read routes) when storage is not configured yet.
+            # Uploads still fail with a clear 503 until the missing settings are added.
+            logger.warning("Document worker not started: %s", exc.detail)
     try:
         yield
     finally:
-        if worker_task is not None:
-            worker_task.cancel()
+        for task in (worker_task, tidy_task):
+            if task is not None:
+                task.cancel()
 
+
+if settings.dev_login_enabled and settings.app_env != "development":
+    # The local test sign-in must never be reachable on a hosted backend.
+    raise RuntimeError("DEV_LOGIN_ENABLED is only allowed when APP_ENV=development")
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
+
+
+@app.middleware("http")
+async def request_timing_middleware(request: Request, call_next):
+    """One line per API request: total, authentication, profile lookup and database time (durations only)."""
+    timing, token = request_timing.start()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        total = timing.total_ms()
+        response.headers["Server-Timing"] = timing.server_timing(total)
+        return response
+    finally:
+        total = timing.total_ms()
+        request_timing.finish(token)
+        if request.method != "OPTIONS" and request.url.path != f"{settings.api_v1_prefix}/health":
+            route = request.scope.get("route")
+            path = getattr(route, "path", None) or "unmatched"
+            parts = " ".join(f"{name}_ms={ms:.0f}" for name, ms in timing.parts_ms.items())
+            timing_logger.info(
+                "request %s %s status=%s total_ms=%.0f db_calls=%d %s",
+                request.method, path, status_code, total, timing.db_calls, parts,
+            )
 
 # The browser sends the session as an Authorization header, never as a cookie, so credentialed
 # cross-origin requests are not needed. Turning them off means a listed origin can never ride on
@@ -108,21 +160,8 @@ async def ai_error_handler(_request: Request, exc: AIServiceError):
 
 
 @app.get(f"{settings.api_v1_prefix}/health")
-@app.get("/health")
 def health_check():
-    return {
-        "status": "ok",
-        "app": settings.app_name,
-        "env": settings.app_env,
-        "database_configured": bool(settings.database_url),
-        "ai_configured": bool(settings.gemini_api_key),
-        "r2_configured": bool(
-            settings.r2_account_id
-            and settings.r2_access_key_id
-            and settings.r2_secret_access_key
-        ),
-        "google_auth_configured": bool(settings.google_client_id),
-    }
+    return {"status": "ok", "app": settings.app_name, "env": settings.app_env}
 
 
 @app.get(f"{settings.api_v1_prefix}/health/services")
@@ -223,5 +262,8 @@ for router in (
     provisioning_router,
     admin_router,
     departments_router,
+    courses_router,
+    people_router,
+    options_router,
 ):
     app.include_router(router, prefix=settings.api_v1_prefix)

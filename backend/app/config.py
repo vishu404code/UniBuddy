@@ -1,3 +1,4 @@
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,7 +13,7 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
 
     # Comma-separated origins allowed to call this API (the frontend dev server and any hosted frontend).
-    allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8099,http://127.0.0.1:8099,http://localhost:5173,https://vishu404code.github.io"
+    allowed_origins: str = "http://localhost:3000,http://localhost:5173,https://vishu404code.github.io"
 
     # Neon PostgreSQL (with pgvector). Server-side only. Connect as a non-superuser role that is
     # granted authenticated and service_role (see docs/SETUP.md).
@@ -29,6 +30,20 @@ class Settings(BaseSettings):
     # "email2": ["management", null]}. Kept out of the source code so privileged grants are a
     # deployment decision, not something anyone who can read the repository can see or change.
     preauthorized_accounts_json: str = ""
+
+    # LOCAL TESTING ONLY. Lets a browser on this machine sign in as a fictional @unibuddy.demo account
+    # without Google, so all four portals can be tested against a local database. It is refused unless
+    # APP_ENV is "development", and the backend will not start with it on in any other environment.
+    dev_login_enabled: bool = False
+
+    # Seconds a signed-in person's profile (role, campus) is reused between requests. 0 turns it off.
+    profile_cache_seconds: float = 15.0
+
+    # Per-person limits (server-side). 0 turns a limit off.
+    limit_questions_per_minute: int = 8
+    limit_questions_per_hour: int = 120
+    limit_tickets_per_10_minutes: int = 5
+    limit_tickets_per_day: int = 30
 
     # Per-client request limits (requests per minute) for the endpoints that are public or costly.
     # 0 turns a limit off. Behind a proxy (Render), the client address is the last X-Forwarded-For hop.
@@ -79,10 +94,22 @@ class Settings(BaseSettings):
     document_max_attempts: int = 3
 
     model_config = SettingsConfigDict(
-        env_file=(".env", "backend/.env"),
+        env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def _chunking_must_advance(self):
+        # Each chunk starts max - overlap characters after the last. If the overlap is not smaller than the
+        # chunk size, the chunker never advances and the document worker loops forever. Refuse at startup.
+        if self.chunk_max_chars <= 0:
+            raise ValueError("CHUNK_MAX_CHARS must be greater than zero")
+        if self.chunk_overlap_chars < 0:
+            raise ValueError("CHUNK_OVERLAP_CHARS must not be negative")
+        if self.chunk_overlap_chars >= self.chunk_max_chars:
+            raise ValueError("CHUNK_OVERLAP_CHARS must be smaller than CHUNK_MAX_CHARS")
+        return self
 
     @property
     def allowed_origins_list(self) -> list[str]:

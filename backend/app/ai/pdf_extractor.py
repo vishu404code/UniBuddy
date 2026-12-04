@@ -1,19 +1,22 @@
-import io
-import xml.etree.ElementTree as ET
-import zipfile
+import logging
 from dataclasses import dataclass
+from statistics import median
 
 import pymupdf
+
+logger = logging.getLogger(__name__)
+HEADING_PREFIX = "## "
+MAX_TABLES_PER_PAGE = 8
 
 MAX_PAGES = 300
 
 
 class PdfProcessingError(Exception):
-    """The file cannot be processed as a valid university document."""
+    """The file is not a PDF we can process."""
 
 
 class PdfHasNoTextError(PdfProcessingError):
-    """The document has no text layer, so it is probably scanned and would need OCR."""
+    """The PDF has no text layer, so it is probably scanned and would need OCR."""
 
 
 @dataclass(frozen=True)
@@ -33,62 +36,95 @@ def _normalize(raw: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
-def extract_docx(data: bytes) -> ExtractedText:
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            xml_content = zf.read("word/document.xml")
-            tree = ET.fromstring(xml_content)
-            paragraphs = []
-            for p in tree.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"):
-                texts = [
-                    t.text
-                    for t in p.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t")
-                    if t.text
-                ]
-                if texts:
-                    paragraphs.append("".join(texts))
-            full_text = _normalize("\n\n".join(paragraphs))
-            if not full_text:
-                raise PdfHasNoTextError("DOCX document contains no readable text")
-            return ExtractedText(page_count=1, pages=[PageText(page_number=1, text=full_text)])
-    except Exception as exc:
-        raise PdfProcessingError(f"Could not read DOCX document: {exc}") from exc
+def _clean(text: str | None) -> str:
+    return " ".join(str(text or "").replace("\x00", "").split())
 
 
-def extract_txt(data: bytes) -> ExtractedText:
+def _cell_rows(page, table) -> list[list[str]]:
+    """Cell text read from each cell's own box. table.extract() can reorder characters inside a cell
+    (CS-301 came out as "CS 301 -"), which would break course codes and dates."""
+    rows = []
+    for row in getattr(table, "rows", None) or []:
+        rows.append([_clean(page.get_text("text", clip=pymupdf.Rect(cell))) if cell else "" for cell in row.cells])
+    return rows or [[_clean(cell) for cell in row] for row in (table.extract() or [])]
+
+
+def _table_lines(page, table) -> list[str]:
+    """One line per table row, each value labelled with its column name, so a row found on its own still says
+    what each value means ("Course: CS-301 | Exam date: 12 Dec")."""
+    rows = _cell_rows(page, table)
+    rows = [row for row in rows if any(row)]
+    if not rows:
+        return []
+    detected = getattr(table, "header", None)
+    header = [_clean(name) for name in (getattr(detected, "names", None) or [])]
+    if not any(header):
+        header, rows = rows[0], rows[1:]  # no header found: the first row names the columns
+    elif not getattr(detected, "external", False) and rows:
+        header, rows = rows[0], rows[1:]  # the header is the first row; take its text from the cells too
+    lines = ["Table: " + " | ".join(h for h in header if h)] if any(header) else []
+    for row in rows:
+        cells = [f"{header[i]}: {value}" if i < len(header) and header[i] else value
+                 for i, value in enumerate(row) if value]
+        if cells:
+            lines.append(" | ".join(cells))
+    return lines
+
+
+def _structured_page_text(page) -> str:
+    """Page text in reading order with headings marked and tables written row by row."""
     try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
+        # The table finder looks for ruled lines; a page without any drawn lines has no table it can find,
+        # and skipping it keeps plain text pages fast (about 60 ms a page otherwise).
+        has_lines = bool(page.get_cdrawings())
+        tables = list(page.find_tables().tables)[:MAX_TABLES_PER_PAGE] if has_lines else []
+    except Exception:  # table detection is best effort; the text itself is still read below
+        tables = []
+    table_rects = [pymupdf.Rect(t.bbox) for t in tables]
+
+    lines: list[tuple[float, float, str, bool]] = []  # (y, size, text, bold)
+    for block in page.get_text("dict", sort=True).get("blocks", []):
+        if block.get("type") != 0:
+            continue
+        rect = pymupdf.Rect(block["bbox"])
+        if any(rect.intersects(t) and (rect & t).get_area() >= 0.5 * max(rect.get_area(), 1) for t in table_rects):
+            continue  # written from the table instead, with its column names
+        for line in block.get("lines", []):
+            spans = [s for s in line.get("spans", []) if _clean(s.get("text"))]
+            if not spans:
+                continue
+            text = _clean(" ".join(s["text"] for s in spans))
+            size = max(s.get("size", 0) for s in spans)
+            bold = all((s.get("flags", 0) & 16) or "bold" in str(s.get("font", "")).lower() for s in spans)
+            lines.append((line["bbox"][1], size, text, bold))
+
+    sizes = [size for _, size, text, _ in lines for _ in range(min(len(text), 200))]
+    body = median(sizes) if sizes else 0
+    items: list[tuple[float, str]] = []
+    for y, size, text, bold in lines:
+        short = len(text) <= 120 and not text.endswith((".", ",", ";", ":"))
+        is_heading = short and len(text) >= 3 and (size >= body * 1.2 or (bold and size >= body * 0.95 and len(text) <= 80))
+        items.append((y, HEADING_PREFIX + text if is_heading else text))
+    for table, rect in zip(tables, table_rects):
         try:
-            text = data.decode("latin-1")
-        except Exception as exc:
-            raise PdfProcessingError("Text file encoding could not be determined") from exc
-    cleaned = _normalize(text)
-    if not cleaned:
-        raise PdfHasNoTextError("Text file is empty")
-    return ExtractedText(page_count=1, pages=[PageText(page_number=1, text=cleaned)])
+            for offset, line in enumerate(_table_lines(page, table)):
+                items.append((rect.y0 + offset * 0.001, line))
+        except Exception:
+            logger.warning("a table could not be read on page %s", page.number + 1)
+    items.sort(key=lambda item: item[0])
+    return "\n".join(text for _, text in items)
 
 
-def extract_raw_text(text: str) -> ExtractedText:
-    cleaned = _normalize(text)
-    if not cleaned:
-        raise PdfHasNoTextError("Text content is empty")
-    return ExtractedText(page_count=1, pages=[PageText(page_number=1, text=cleaned)])
+def _page_text(page) -> str:
+    try:
+        text = _structured_page_text(page)
+    except Exception:
+        logger.warning("structured reading failed on page %s; using plain text", page.number + 1)
+        text = ""
+    return text or _normalize(page.get_text())
 
 
-def extract_pages(
-    data: bytes,
-    filename: str | None = None,
-    content_type: str | None = None,
-) -> ExtractedText:
-    if (filename and filename.lower().endswith(".txt")) or content_type == "text/plain":
-        return extract_txt(data)
-    if (filename and filename.lower().endswith(".docx")) or (
-        content_type
-        == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    ):
-        return extract_docx(data)
-
+def extract_pages(data: bytes) -> ExtractedText:
     if not data.startswith(b"%PDF-"):
         raise PdfProcessingError("File is not a PDF")
 
@@ -108,7 +144,7 @@ def extract_pages(
 
         pages: list[PageText] = []
         for index in range(page_count):
-            text = _normalize(document[index].get_text())
+            text = _normalize(_page_text(document[index]))
             if text:
                 pages.append(PageText(page_number=index + 1, text=text))
     finally:

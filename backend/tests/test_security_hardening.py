@@ -254,7 +254,13 @@ def test_signed_in_reader_can_open_the_pdf_and_others_get_404(harness):
     assert res.status_code == 200
     assert res.content == b"%PDF-1.4 test"
     assert res.headers["content-type"] == "application/pdf"
-    assert res.headers["content-disposition"] == 'inline; filename="exam_rules_v2_.pdf"'
+    assert res.headers["content-disposition"].startswith('inline; filename="exam_rules_v2_.pdf"; filename*=UTF-8\'\'')
+    # ?download=1 asks the browser to save it, under the original file name.
+    saved = client.get(f"{API}/documents/{doc['id']}/file?download=1", headers=_auth(STUDENT))
+    assert saved.status_code == 200
+    assert saved.headers["content-disposition"].startswith('attachment; filename="exam_rules_v2_.pdf"')
+    assert "filename*=UTF-8''" in saved.headers["content-disposition"]
+    assert client.get(f"{API}/documents/{doc['id']}/file?download=1").status_code == 401
     assert client.get(f"{API}/documents/{doc['id']}/file").status_code == 401
 
     draft = _document(sb, publication_status="draft", storage_path=f"{CAMPUS}/d.pdf")

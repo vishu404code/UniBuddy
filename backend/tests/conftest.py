@@ -86,3 +86,21 @@ def _preauthorized_accounts(monkeypatch):
     from app.services import google_sign_in
 
     monkeypatch.setattr(google_sign_in, "PREAUTHORIZED_ACCOUNTS", dict(TEST_PREAUTHORIZED_ACCOUNTS))
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    from app.services import rate_limits
+
+    rate_limits.reset()
+    yield
+    rate_limits.reset()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_profile_cache():
+    from app.repositories.profiles import forget_profile
+
+    forget_profile()
+    yield
+    forget_profile()
